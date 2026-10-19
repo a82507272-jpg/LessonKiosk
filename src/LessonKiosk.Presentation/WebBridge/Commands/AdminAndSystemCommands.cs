@@ -1,0 +1,274 @@
+using System.Text.Json;
+using LessonKiosk.Core.Models;
+using LessonKiosk.Core.Services;
+using LessonKiosk.Enforcement;
+using LessonKiosk.Enforcement.Models;
+
+namespace LessonKiosk.Presentation.WebBridge.Commands;
+
+public class LoginAdminCommand : IWebCommand
+{
+    private readonly AdminExitGate _adminExitGate;
+    private readonly ILogService _logService;
+
+    public string Action => "loginAdmin";
+    public bool RequiresAdmin => false;
+
+    public LoginAdminCommand(AdminExitGate adminExitGate, ILogService logService)
+    {
+        _adminExitGate = adminExitGate;
+        _logService = logService;
+    }
+
+    public async Task<object?> ExecuteAsync(JsonElement payload, CancellationToken cancellationToken = default)
+    {
+        string password = payload.TryGetProperty("password", out var p) ? p.GetString() ?? "" : "";
+        bool success = await _adminExitGate.TryEnterAdminModeAsync(password);
+
+        if (success)
+        {
+            await _logService.RecordAdminSessionAsync("LoginSuccess", "כניסה למסך ניהול", cancellationToken);
+        }
+
+        return new { success };
+    }
+}
+
+public class LogoutAdminCommand : IWebCommand
+{
+    private readonly AdminExitGate _adminExitGate;
+    private readonly ILogService _logService;
+
+    public string Action => "logoutAdmin";
+    public bool RequiresAdmin => true;
+
+    public LogoutAdminCommand(AdminExitGate adminExitGate, ILogService logService)
+    {
+        _adminExitGate = adminExitGate;
+        _logService = logService;
+    }
+
+    public async Task<object?> ExecuteAsync(JsonElement payload, CancellationToken cancellationToken = default)
+    {
+        _adminExitGate.ReturnToKiosk();
+        await _logService.RecordAdminSessionAsync("Logout", "חזרה למצב קיוסק", cancellationToken);
+        return new { success = true };
+    }
+}
+
+public class VerifyAdminPasswordCommand : IWebCommand
+{
+    private readonly IAdminPasswordService _adminPasswordService;
+
+    public string Action => "verifyAdminPassword";
+    public bool RequiresAdmin => false;
+
+    public VerifyAdminPasswordCommand(IAdminPasswordService adminPasswordService)
+    {
+        _adminPasswordService = adminPasswordService ?? throw new ArgumentNullException(nameof(adminPasswordService));
+    }
+
+    public async Task<object?> ExecuteAsync(JsonElement payload, CancellationToken cancellationToken = default)
+    {
+        string password = payload.TryGetProperty("password", out var p) ? p.GetString() ?? "" : "";
+        bool isValid = await _adminPasswordService.VerifyAdminPasswordAsync(password, cancellationToken);
+        return new { isValid };
+    }
+}
+
+public class ChangeAdminPasswordCommand : IWebCommand
+{
+    private readonly IAdminPasswordService _adminPasswordService;
+    private readonly ILogService _logService;
+
+    public string Action => "changeAdminPassword";
+    public bool RequiresAdmin => true;
+
+    public ChangeAdminPasswordCommand(IAdminPasswordService adminPasswordService, ILogService logService)
+    {
+        _adminPasswordService = adminPasswordService;
+        _logService = logService;
+    }
+
+    public async Task<object?> ExecuteAsync(JsonElement payload, CancellationToken cancellationToken = default)
+    {
+        string newPassword = payload.GetProperty("newPassword").GetString()!;
+        await _adminPasswordService.SetAdminPasswordAsync(newPassword, cancellationToken);
+        await _logService.RecordAdminSessionAsync("ChangeAdminPassword", "סיסמת מנהל עודכנה בהצלחה", cancellationToken);
+        return new { success = true };
+    }
+}
+
+public class GetConfigCommand : IWebCommand
+{
+    private readonly IConfigService _configService;
+    private readonly ILessonsPathProvider? _pathProvider;
+
+    public string Action => "getConfig";
+    public bool RequiresAdmin => false;
+
+    public GetConfigCommand(IConfigService configService, ILessonsPathProvider? pathProvider = null)
+    {
+        _configService = configService;
+        _pathProvider = pathProvider;
+    }
+
+    public async Task<object?> ExecuteAsync(JsonElement payload, CancellationToken cancellationToken = default)
+    {
+        var config = await _configService.GetConfigAsync(cancellationToken);
+        if (_pathProvider != null && string.IsNullOrWhiteSpace(config.LessonsRootPath))
+        {
+            config.LessonsRootPath = _pathProvider.CurrentLessonsRoot;
+        }
+        return config;
+    }
+}
+
+public class UpdateConfigCommand : IWebCommand
+{
+    private readonly IConfigService _configService;
+
+    public string Action => "updateConfig";
+    public bool RequiresAdmin => true;
+
+    public UpdateConfigCommand(IConfigService configService)
+    {
+        _configService = configService;
+    }
+
+    public async Task<object?> ExecuteAsync(JsonElement payload, CancellationToken cancellationToken = default)
+    {
+        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+        var config = JsonSerializer.Deserialize<AppDesignConfig>(payload.GetRawText(), options);
+        if (config == null)
+        {
+            throw new ArgumentException("נתוני תצורה לא תקינים.");
+        }
+
+        await _configService.UpdateConfigAsync(config, cancellationToken);
+        return new { success = true };
+    }
+}
+
+public class GetLogsCommand : IWebCommand
+{
+    private readonly ILogService _logService;
+
+    public string Action => "getLogs";
+    public bool RequiresAdmin => true;
+
+    public GetLogsCommand(ILogService logService)
+    {
+        _logService = logService;
+    }
+
+    public async Task<object?> ExecuteAsync(JsonElement payload, CancellationToken cancellationToken = default)
+    {
+        LogCategory? category = null;
+        if (payload.TryGetProperty("category", out var cat) && Enum.TryParse<LogCategory>(cat.GetString(), true, out var parsedCategory))
+        {
+            category = parsedCategory;
+        }
+
+        int limit = payload.TryGetProperty("limit", out var l) ? l.GetInt32() : 100;
+        int skip = payload.TryGetProperty("skip", out var s) ? s.GetInt32() : 0;
+
+        return await _logService.GetLogsAsync(category, limit: limit, skip: skip, cancellationToken: cancellationToken);
+    }
+}
+
+public class RequestMaintenanceExitCommand : IWebCommand
+{
+    private readonly ILockdownProvider _lockdownProvider;
+    private readonly ILogService _logService;
+
+    public string Action => "requestMaintenanceExit";
+    public bool RequiresAdmin => true;
+
+    public RequestMaintenanceExitCommand(ILockdownProvider lockdownProvider, ILogService logService)
+    {
+        _lockdownProvider = lockdownProvider;
+        _logService = logService;
+    }
+
+    public async Task<object?> ExecuteAsync(JsonElement payload, CancellationToken cancellationToken = default)
+    {
+        var reason = MaintenanceExitReason.AdminRequested;
+        if (payload.TryGetProperty("reason", out var r) && Enum.TryParse<MaintenanceExitReason>(r.GetString(), true, out var parsedReason))
+        {
+            reason = parsedReason;
+        }
+
+        await _logService.RecordAdminSessionAsync("MaintenanceExitRequested", $"יציאה לתחזוקת Windows: {reason}", cancellationToken);
+
+        // זוהי הפעולה היחידה שסוגרת את הנעילה בכוונה (סעיף 3.4 בארכיטקטורה)
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(200); // אפשור שליחת המענה ל-JS לפני סגירת התהליך
+            await _lockdownProvider.ExitToMaintenanceAsync(reason);
+        });
+
+        return new { success = true, exiting = true };
+    }
+}
+
+public class GetSystemInfoCommand : IWebCommand
+{
+    public string Action => "getSystemInfo";
+    public bool RequiresAdmin => false;
+
+    public Task<object?> ExecuteAsync(JsonElement payload, CancellationToken cancellationToken = default)
+    {
+        string osVersion = GetFriendlyOsVersion();
+        return Task.FromResult<object?>(new
+        {
+            machineName = Environment.MachineName,
+            osVersion,
+            appVersion = "2.0.0"
+        });
+    }
+
+    public static string GetFriendlyOsVersion()
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+                if (key != null)
+                {
+                    var prodName = key.GetValue("ProductName") as string;
+                    var buildStr = key.GetValue("CurrentBuild") as string ?? key.GetValue("CurrentBuildNumber") as string;
+
+                    if (int.TryParse(buildStr, out int build))
+                    {
+                        if (build >= 22000 && !string.IsNullOrEmpty(prodName) && prodName.Contains("Windows 10"))
+                        {
+                            prodName = prodName.Replace("Windows 10", "Windows 11");
+                        }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(prodName))
+                    {
+                        return prodName;
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // fallback
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            var v = Environment.OSVersion.Version;
+            if (v.Major >= 10)
+            {
+                return v.Build >= 22000 ? "Windows 11 Pro" : "Windows 10 Pro";
+            }
+        }
+
+        return System.Runtime.InteropServices.RuntimeInformation.OSDescription;
+    }
+}

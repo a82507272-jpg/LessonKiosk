@@ -1,0 +1,84 @@
+@import "@fontsource/heebo";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Light Clean Slate Theme */
+    --background: 210 40% 98%;
+    --foreground: 222 47% 11%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+
+    /* Royal Sapphire Blue Accent */
+    --primary: 221 83% 53%;
+    --primary-foreground: 210 40% 98%;
+
+    --secondary: 210 40% 96%;
+    --secondary-foreground: 222 47% 11%;
+
+    --muted: 210 40% 96%;
+    --muted-foreground: 215 16% 47%;
+
+    --accent: 210 40% 93%;
+    --accent-foreground: 222 47% 11%;
+
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 210 40% 98%;
+
+    --border: 214 32% 91%;
+    --input: 214 32% 91%;
+    --ring: 221 83% 53%;
+
+    --radius: 0.75rem;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    direction: rtl;
+    font-feature-settings: "rlig" 1, "calt" 1;
+    overflow: hidden;
+    height: 100vh;
+    min-height: 100vh;
+    font-family: 'Rubik', 'Heebo', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+
+  /* Accessible Touch Target Default */
+  button, input, select, textarea {
+    touch-action: manipulation;
+  }
+}
+
+/* Idle Announcement Viewport Height Responsiveness */
+.idle-announcement-viewport {
+  max-height: clamp(110px, 14vh, 150px);
+  overflow-y: auto;
+}
+
+@media (orientation: portrait), (max-aspect-ratio: 1/1) {
+  .idle-announcement-viewport {
+    max-height: clamp(220px, 28vh, 400px);
+  }
+}
+
+/* Smooth hover text scroll without scrollbars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
+    <PackageReference Include="Microsoft.Playwright" Version="1.62.0" />
+    <PackageReference Include="xunit" Version="2.5.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.5.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="System.IO" />
+    <Using Remove="System.Windows.Shapes" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LessonKiosk.Core\LessonKiosk.Core.csproj" />
+    <ProjectReference Include="..\LessonKiosk.Enforcement\LessonKiosk.Enforcement.csproj" />
+    <ProjectReference Include="..\LessonKiosk.Presentation\LessonKiosk.Presentation.csproj" />
+    <ProjectReference Include="..\LessonKiosk.Watchdog\LessonKiosk.Watchdog.csproj" />
+    <ProjectReference Include="..\LessonKiosk.App\LessonKiosk.App.csproj" />
+  </ItemGroup>
+
+</Project>

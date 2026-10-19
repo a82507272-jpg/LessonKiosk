@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <!-- ביטול בדיקת פגיעויות אבטחה אוטומטית ברשת מול nuget.org למניעת NU1900 והאצת הבנייה באופליין -->
+    <NuGetAudit>false</NuGetAudit>
+    <Version>2.0.0</Version>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <FileVersion>2.0.0.0</FileVersion>
+  </PropertyGroup>
+</Project>

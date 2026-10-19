@@ -1,0 +1,45 @@
+﻿<?xml version="1.0"?>
+<!--
+  Obfuscar configuration for LessonKiosk Release build.
+  Then run:  obfuscar.console deploy\obfuscar.xml
+  Output:    publish-obfuscated\
+-->
+<Obfuscator>
+  <Var name="InPath"  value=".\publish" />
+  <Var name="OutPath" value=".\publish-obfuscated" />
+
+  <Var name="KeepPublicApi"        value="false" />
+  <Var name="HideStrings"          value="true"  />
+  <Var name="UseUnicodeNames"      value="true"  />
+  <Var name="RenameFields"         value="true"  />
+  <Var name="RenameProperties"     value="true"  />
+  <Var name="RenameEvents"         value="true"  />
+  <Var name="RegenerateDebugInfo"  value="false" />
+  <Var name="AnalyzeXaml"          value="false" />
+
+  <!-- ==== LessonKiosk.App ==== -->
+  <Assembly name="LessonKiosk.App.dll" />
+
+  <!-- ==== LessonKiosk.Core ==== -->
+  <Assembly name="LessonKiosk.Core.dll">
+    <!-- Models used by JSON serialization — must keep property names -->
+    <SkipType name="LessonKiosk.Core.Models.AppDesignConfig"         />
+    <SkipType name="LessonKiosk.Core.Models.LogEntry"                />
+    <SkipType name="LessonKiosk.Core.Models.FolderNode"              />
+    <SkipType name="LessonKiosk.Core.Models.FileNode"                />
+    <SkipType name="LessonKiosk.Core.Models.LessonsRootUpdateResult" />
+    <SkipType name="LessonKiosk.Core.Models.AdminHashRecord"         />
+  </Assembly>
+
+  <!-- ==== LessonKiosk.Enforcement ==== -->
+  <Assembly name="LessonKiosk.Enforcement.dll">
+    <!-- Models used as EventArgs or read from enforcement.json -->
+    <SkipType name="LessonKiosk.Enforcement.Models.LockdownStatus"            />
+    <SkipType name="LessonKiosk.Enforcement.Models.IntrusionAttemptEventArgs" />
+    <SkipType name="LessonKiosk.Enforcement.Models.MaintenanceExitReason"     />
+  </Assembly>
+
+  <!-- ==== LessonKiosk.Presentation ==== -->
+  <Assembly name="LessonKiosk.Presentation.dll" />
+
+</Obfuscator>

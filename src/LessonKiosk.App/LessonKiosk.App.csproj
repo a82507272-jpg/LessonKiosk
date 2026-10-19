@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\LessonKiosk.Core\LessonKiosk.Core.csproj" />
+    <ProjectReference Include="..\LessonKiosk.Enforcement\LessonKiosk.Enforcement.csproj" />
+    <ProjectReference Include="..\LessonKiosk.Presentation\LessonKiosk.Presentation.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.11" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <!-- Single-File executable configuration -->
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
+  </PropertyGroup>
+
+  <Target Name="CopyUiFiles" AfterTargets="Build">
+    <Warning Condition="!Exists('$(MSBuildThisFileDirectory)..\..\ui\dist\kiosk\index.html')"
+             Text="UI build output not found at 'ui\dist'. Run 'npm run build' inside 'ui' folder." />
+    <ItemGroup>
+      <_UiSourceFiles Include="$(MSBuildThisFileDirectory)..\..\ui\dist\**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_UiSourceFiles)"
+          DestinationFolder="$(TargetDir)ui\%(RecursiveDir)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="CopyUiToPublish" AfterTargets="Publish">
+    <Warning Condition="!Exists('$(MSBuildThisFileDirectory)..\..\ui\dist\kiosk\index.html')"
+             Text="UI build output not found at 'ui\dist'. Run 'npm run build' inside 'ui' folder." />
+    <ItemGroup>
+      <_UiPublishFiles Include="$(MSBuildThisFileDirectory)..\..\ui\dist\**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_UiPublishFiles)"
+          DestinationFolder="$(PublishDir)ui\%(RecursiveDir)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

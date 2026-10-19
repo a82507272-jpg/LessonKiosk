@@ -1,0 +1,26 @@
+# Top-most EditorConfig file
+root = true
+
+# All files
+[*]
+indent_style = space
+indent_size = 4
+end_of_line = crlf
+charset = utf-8
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+# C# files
+[*.cs]
+indent_size = 4
+csharp_using_directive_placement = outside_namespace:warning
+dotnet_sort_system_directives_first = true:warning
+dotnet_separate_import_directive_groups = false:suggestion
+
+# Web / JSON / XML files
+[*.{json,xml,xaml,html,css,js}]
+indent_size = 2
+
+# Markdown files
+[*.md]
+trim_trailing_whitespace = false

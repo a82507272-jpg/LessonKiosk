@@ -1,0 +1,36 @@
+## Build results
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Bb]in/
+[Oo]bj/
+publish/
+publish-obfuscated/
+test-singlefile/
+LessonKiosk/
+[Tt]est[Rr]esults/
+*.trx
+
+## Visual Studio / IDE
+.vs/
+.vscode/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+## Runtime data generated locally (not for source control)
+data/
+data/lessons/
+data/pending/
+data/config/
+data/logs/
+*.partial
+.tmp/
+
+## OS generated files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/

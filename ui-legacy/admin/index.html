@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>שמעתא - ממשק ניהול</title>
+    <link rel="icon" type="image/x-icon" href="../shared/assets/app.ico">
+    <link rel="stylesheet" href="../shared/theme.css">
+    <link rel="stylesheet" href="../shared/components/on-screen-keyboard/keyboard.css">
+    <link rel="stylesheet" href="../shared/components/file-explorer/file-explorer.css">
+    <link rel="stylesheet" href="../shared/components/pin-pad/pin-pad.css">
+    <link rel="stylesheet" href="../shared/components/dialog/dialog.css">
+    <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+
+    <div class="screen-outer-frame">
+
+        <!-- Admin Workspace Body (Sidebar on Right + Content on Left in RTL) -->
+        <div class="admin-workspace-layout">
+
+            <!-- Right Sidebar Navigation (Matching Image 3) -->
+            <aside class="admin-sidebar-nav">
+                <!-- Golden Crest Plaque -->
+                <div class="sidebar-crest-box">
+                    <img src="../shared/assets/crest.png" alt="שמעתא" class="sidebar-crest-img">
+                </div>
+
+                <!-- Navigation Links -->
+                <nav class="sidebar-nav-menu">
+                    <button class="nav-item-lux active" data-pane="pane-dashboard">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
+                        <span>לוח בקרה</span>
+                    </button>
+
+                    <button class="nav-item-lux" data-pane="pane-folders">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2z"/></svg>
+                        <span>שיעורים</span>
+                    </button>
+
+                    <button class="nav-item-lux" data-pane="pane-requests">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
+                        <span>בקשות ממתינות</span>
+                        <span class="nav-counter-badge" id="nav-badge-requests">0</span>
+                    </button>
+
+                    <button class="nav-item-lux" data-pane="pane-upload">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/></svg>
+                        <span>העלאת שיעור</span>
+                    </button>
+
+                    <button class="nav-item-lux" data-pane="pane-settings">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+                        <span>הגדרות</span>
+                    </button>
+
+                    <button class="nav-item-lux" data-pane="pane-logs">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11z"/></svg>
+                        <span>יומן מערכת</span>
+                    </button>
+                </nav>
+
+                <!-- Return to Kiosk (Exit Admin) -->
+                <div class="sidebar-exit-box">
+                    <button class="btn-exit-to-kiosk" id="btn-return-kiosk">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
+                        <span>יציאה לנעילה</span>
+                    </button>
+                </div>
+            </aside>
+
+            <!-- Main Content Area -->
+            <main class="admin-main-panel">
+
+                <!-- =================================================================
+                     PANE 1: DASHBOARD (Image 3 Top-Left)
+                     ================================================================= -->
+                <section class="admin-pane active" id="pane-dashboard">
+                    <div class="pane-header-lux">
+                        <h2 class="pane-title-gold">לוח בקרה</h2>
+                        <p class="pane-sub-slate">סקירה כללית של המערכת</p>
+                    </div>
+
+                    <!-- 4 KPI Stat Cards -->
+                    <div class="stats-kpi-grid">
+                        <!-- Card 1: כונני USB -->
+                        <div class="kpi-card-lux">
+                            <div class="kpi-icon-gold">
+                                <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#C99A3E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="7" y="2" width="10" height="13" rx="2" transform="rotate(-30 12 12)"></rect>
+                                    <path d="M10 2v4" transform="rotate(-30 12 12)"></path>
+                                    <path d="M14 2v4" transform="rotate(-30 12 12)"></path>
+                                    <path d="M9 15v5a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-5" transform="rotate(-30 12 12)"></path>
+                                </svg>
+                            </div>
+                            <div class="kpi-number-gold" id="kpi-usb-count">1</div>
+                            <div class="kpi-label-text">מחוברים USB</div>
+                        </div>
+
+                        <!-- Card 2: שיעורים במערכת -->
+                        <div class="kpi-card-lux">
+                            <div class="kpi-icon-gold">
+                                <svg viewBox="0 0 24 24" width="34" height="34" fill="#C99A3E">
+                                    <path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2z"/>
+                                </svg>
+                            </div>
+                            <div class="kpi-number-gold" id="kpi-total-files">127</div>
+                            <div class="kpi-label-text">שיעורים במערכת</div>
+                            <div class="kpi-sub-text">תיקיות + קבצים</div>
+                        </div>
+
+                        <!-- Card 3: בקשות ממתינות -->
+                        <div class="kpi-card-lux">
+                            <div class="kpi-icon-gold">
+                                <svg viewBox="0 0 24 24" width="34" height="34" fill="#C99A3E">
+                                    <path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/>
+                                </svg>
+                            </div>
+                            <div class="kpi-number-gold" id="kpi-pending-count">4</div>
+                            <div class="kpi-label-text">בקשות ממתינות</div>
+                            <div class="kpi-sub-text">ממתינות לטיפול</div>
+                        </div>
+
+                        <!-- Card 4: אחסון פנוי -->
+                        <div class="kpi-card-lux">
+                            <div class="kpi-icon-gold">
+                                <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#C99A3E" stroke-width="2">
+                                    <rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="6" y1="12" x2="18" y2="12"></line><circle cx="16" cy="15" r="1"></circle>
+                                </svg>
+                            </div>
+                            <div class="kpi-number-gold" id="kpi-disk-free">237 GB</div>
+                            <div class="kpi-label-text">אחסון פנוי</div>
+                            <div class="kpi-sub-text">מתוך 512 GB</div>
+                        </div>
+                    </div>
+
+                    <!-- Recent Pending Requests Card (Image 3) -->
+                    <div class="dashboard-recent-box">
+                        <div class="box-header-row">
+                            <h3 class="box-title-gold">בקשות ממתינות אחרונות</h3>
+                        </div>
+
+                        <table class="recent-requests-table">
+                            <thead>
+                                <tr>
+                                    <th>תאריך</th>
+                                    <th>תיקיית יעד מבוקשת</th>
+                                    <th>מבקש</th>
+                                    <th>שם השיעור</th>
+                                    <th>הערה</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dashboard-recent-tbody">
+                                <tr><td colspan="5" class="text-center text-muted">טוען בקשות...</td></tr>
+                            </tbody>
+                        </table>
+
+                        <div class="box-footer-row">
+                            <button class="btn-dark" id="btn-goto-all-requests">צפה בכל הבקשות</button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- =================================================================
+                     PANE 2: FOLDERS & LESSONS (Image 3 Top-Right)
+                     ================================================================= -->
+                <section class="admin-pane" id="pane-folders">
+                    <div class="folders-top-bar">
+                        <div class="folders-header-left" style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                            <h2 class="pane-title-gold">שיעורים - ניהול ספריית השיעורים</h2>
+                            <span class="badge badge-blue" id="admin-current-root-badge" style="font-size: 0.8rem; direction: ltr; font-family: monospace;">טוען שורש...</span>
+                        </div>
+                        <div class="folders-actions-toolbar">
+                            <button class="tool-btn-lux" id="btn-change-root-quick" title="הגדרת נתיב ספריית השיעורים במחשב">📁 שנה נתיב שורש</button>
+                            <button class="tool-btn-lux" id="btn-upload-to-folder">📤 העלה שיעור לתיקייה זו</button>
+                            <button class="tool-btn-lux" id="btn-protect-folder">🔒 הגדר סיסמה לתיקייה</button>
+                            <button class="tool-btn-lux tool-btn-danger" id="btn-remove-folder-pwd" style="display: none;">🔓 הסר הגנת סיסמה</button>
+                        </div>
+                    </div>
+
+                    <!-- Mounted FileExplorerComponent Container -->
+                    <div id="admin-file-explorer-container" class="admin-fe-container" style="flex: 1; min-height: 520px; display: flex; flex-direction: column;"></div>
+                </section>
+
+                <!-- =================================================================
+                     PANE 3: PENDING REQUESTS (Image 3 Bottom-Left)
+                     ================================================================= -->
+                <section class="admin-pane" id="pane-requests">
+                    <div class="pane-header-lux">
+                        <div class="flex-between">
+                            <div>
+                                <h2 class="pane-title-gold">בקשות ממתינות</h2>
+                                <p class="pane-sub-slate">טיפול בבקשות להעלאת שיעורים</p>
+                            </div>
+                            <div class="admin-search-box">
+                                <input type="text" id="req-search-filter" placeholder="🔍 חיפוש..." class="input-lux-search">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="requests-table-wrapper">
+                        <table class="requests-luxury-table">
+                            <thead>
+                                <tr>
+                                    <th>פעולות</th>
+                                    <th>תאריך בקשה</th>
+                                    <th>גודל</th>
+                                    <th>תיקיית יעד מבוקשת</th>
+                                    <th>הערה</th>
+                                    <th>מבקש</th>
+                                    <th>שם השיעור</th>
+                                </tr>
+                            </thead>
+                            <tbody id="admin-requests-tbody">
+                                <tr><td colspan="7" class="text-center text-muted">טוען בקשות...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Luxury Docked Audio Player for Pending Lessons -->
+                    <div id="req-audio-player-bar" class="req-player-dock hidden">
+                        <div class="req-player-info">
+                            <div class="req-player-soundwave" id="req-player-soundwave">
+                                <span class="soundbar bar1"></span>
+                                <span class="soundbar bar2"></span>
+                                <span class="soundbar bar3"></span>
+                                <span class="soundbar bar4"></span>
+                            </div>
+                            <div class="req-player-titles">
+                                <div id="req-player-title" class="req-player-title">שם השיעור</div>
+                                <div id="req-player-subtitle" class="req-player-subtitle">מאת: —</div>
+                            </div>
+                        </div>
+
+                        <div class="req-player-controls-main">
+                            <div class="req-player-buttons">
+                                <button type="button" id="btn-player-skip-back" class="btn-player-ctrl" title="חזרה 15 שניות">⟲ 15s</button>
+                                <button type="button" id="btn-player-toggle" class="btn-player-play" title="ניגון / השהייה">▶</button>
+                                <button type="button" id="btn-player-skip-forward" class="btn-player-ctrl" title="קדימה 15 שניות">15s ⟳</button>
+                            </div>
+                            <div class="req-player-timeline">
+                                <span id="req-player-current-time" class="player-time">00:00</span>
+                                <input type="range" id="req-player-scrubber" class="player-scrubber" min="0" max="100" value="0" step="0.1">
+                                <span id="req-player-duration" class="player-time">00:00</span>
+                            </div>
+                        </div>
+
+                        <div class="req-player-actions">
+                            <button type="button" id="btn-player-speed" class="btn-player-pill" title="שינוי מהירות השמעה">1.0x</button>
+                            <div class="req-player-volume-wrapper">
+                                <button type="button" id="btn-player-mute" class="btn-player-icon" title="השתקה">🔊</button>
+                                <input type="range" id="req-player-volume" class="player-vol-slider" min="0" max="1" step="0.05" value="1">
+                            </div>
+                            <button type="button" id="btn-player-approve" class="btn-approve-lux" title="אישור הבקשה ישירות מהנגן">✓ אישור</button>
+                            <button type="button" id="btn-player-reject" class="btn-reject-lux" title="דחיית הבקשה ישירות מהנגן">✕ דחייה</button>
+                            <button type="button" id="btn-player-close" class="btn-player-close" title="סגור נגן">✕</button>
+                        </div>
+
+                        <audio id="req-native-audio" preload="metadata" style="display:none;"></audio>
+                    </div>
+                </section>
+
+                <!-- =================================================================
+                     PANE 4: UPLOAD LESSON (Image 3 Bottom-Right)
+                     ================================================================= -->
+                <section class="admin-pane" id="pane-upload">
+                    <div class="pane-header-lux">
+                        <h2 class="pane-title-gold">העלאת שיעור</h2>
+                        <p class="pane-sub-slate">העלאת שיעור חדש למערכת</p>
+                    </div>
+
+                    <div class="upload-center-box">
+                        <!-- Big Drag and Drop Target -->
+                        <div class="drag-drop-zone-lux" id="drag-drop-target">
+                            <div class="cloud-upload-icon">
+                                <svg viewBox="0 0 24 24" width="60" height="60" fill="#C99A3E">
+                                    <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/>
+                                </svg>
+                            </div>
+                            <h4 class="dd-title">גרור קובץ לכאן או לחץ לבחירה</h4>
+                            <p class="dd-sub">רק קבצי שמע (MP3, WAV)</p>
+                            <input type="file" id="file-upload-input" accept=".mp3,.wav,.m4a" style="display: none;">
+                        </div>
+
+                        <!-- Form details -->
+                        <form id="admin-upload-form" class="upload-fields-form">
+                            <div class="form-group-lux">
+                                <label>שם השיעור:</label>
+                                <input type="text" id="admin-up-lesson-name" class="input-lux" placeholder="הזן שם לשיעור" required>
+                            </div>
+
+                            <div class="form-group-lux">
+                                <label>תיקיית יעד:</label>
+                                <select id="admin-up-target-folder" class="input-lux" required>
+                                    <option value="">בחר תיקייה ▼</option>
+                                </select>
+                            </div>
+
+                            <div class="upload-buttons-row">
+                                <button type="reset" class="btn-dark">ביטול</button>
+                                <button type="submit" class="btn-gold">
+                                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M14 13v4h-4v-4H7l5-5 5 5h-3z"/></svg>
+                                    <span>העלה שיעור</span>
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </section>
+
+                <!-- =================================================================
+                     PANE 5: SETTINGS & CONFIGURATION
+                     ================================================================= -->
+                <section class="admin-pane" id="pane-settings">
+                    <div class="pane-header-lux">
+                        <h2 class="pane-title-gold">הגדרות תצורה, מיתוג ואבטחה</h2>
+                    </div>
+
+                    <div class="settings-grid-lux">
+                        <!-- Box 0: ספריית השיעורים הראשית (Root Directory) -->
+                        <div class="setting-box-card" style="grid-column: span 2;">
+                            <h4 class="box-title-gold">ספריית השיעורים הראשית (שורש המערכת)</h4>
+                            <p class="text-muted" style="margin-bottom: 12px;">
+                                קביעת התיקייה במחשב שממנה יסרקו השיעורים. <strong>למשתמשי העמדה תהיה גישה אך ורק לתיקייה זו ולתתי-התיקיות שלה.</strong>
+                            </p>
+                            <div class="form-group-lux">
+                                <label>נתיב התיקייה במחשב:</label>
+                                <div style="display: flex; gap: 8px;">
+                                    <input type="text" id="cfg-lessons-root" class="input-lux" style="direction: ltr; text-align: left; flex: 1;" placeholder="לדוגמה: D:\TorahLessons או C:\data\lessons">
+                                    <button class="btn-dark" id="btn-browse-lessons-root" type="button" style="white-space: nowrap;">📂 עיון במחשב...</button>
+                                </div>
+                            </div>
+                            <div style="margin-top: 8px; font-size: 0.85rem; color: #94a3b8; line-height: 1.4; background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 10px 14px;">
+                                ⚠️ <strong>שים לב:</strong> בשינוי נתיב התיקיות, סיסמאות של תיקיות הנמצאות במיקום החדש יותאמו אוטומטית לנתיב החדש, והפניות לתיקיות שאינן קיימות עוד במיקום זה יימחקו.
+                            </div>
+                            <div style="margin-top: 14px;">
+                                <button class="btn-gold" id="btn-save-lessons-root">💾 שמור והחל נתיב חדש</button>
+                            </div>
+                        </div>
+
+                        <!-- Box 1: קוד מנהל ראשי (PBKDF2) -->
+                        <div class="setting-box-card">
+                            <h4 class="box-title-gold">אבטחה: עדכון קוד מנהל</h4>
+                            <p class="text-muted" style="margin-bottom: 14px;">קוד מנהל בלעדי לכניסה לפאנל הניהול, שינוי הגדרות ותחזוקת מערכת (PBKDF2-SHA256).</p>
+                            <div class="form-group-lux">
+                                <label>קוד מנהל חדש:</label>
+                                <input type="password" id="admin-new-password-input" class="input-lux" placeholder="הזן קוד מנהל חדש">
+                            </div>
+                            <button class="btn-gold" id="btn-save-admin-password" style="margin-top: 10px;">עדכן קוד מנהל</button>
+                        </div>
+
+                        <!-- Box 1b: קוד אחראי משותף (Unified Supervisor PIN) -->
+                        <div class="setting-box-card">
+                            <h4 class="box-title-gold">אבטחה: עדכון קוד אחראי</h4>
+                            <p class="text-muted" style="margin-bottom: 14px;">קוד אחראי משותף לכלל התיקיות המוגנות ולהגשת בקשות שיעור. אינו מאפשר כניסה לניהול.</p>
+                            <div class="form-group-lux">
+                                <label>קוד אחראי חדש (PIN):</label>
+                                <input type="password" id="content-pin-input" class="input-lux" placeholder="הזן קוד אחראי חדש">
+                            </div>
+                            <button class="btn-gold" id="btn-save-content-pin" style="margin-top: 10px;">עדכן קוד אחראי</button>
+                        </div>
+
+                        <!-- Box 1c: מדיניות תיקיות מוגנות בקיוסק -->
+                        <div class="setting-box-card">
+                            <h4 class="box-title-gold">מדיניות תיקיות מוגנות בקיוסק</h4>
+                            <div style="display: flex; flex-direction: column; gap: 10px; margin: 14px 0;">
+                                <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; color: var(--text-primary);">
+                                    <input type="radio" name="cfg-protected-folders-mode" id="mode-protected-pin" value="pin" checked>
+                                    <span>נעילה בקוד אחראי</span>
+                                </label>
+                                <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; color: var(--text-primary);">
+                                    <input type="radio" name="cfg-protected-folders-mode" id="mode-protected-blocked" value="blocked">
+                                    <span>חסימה מוחלטת (הפניה למנהל ללא העתקה)</span>
+                                </label>
+                            </div>
+                            <div class="form-group-lux" id="group-blocked-message" style="margin-bottom: 12px;">
+                                <label>הודעה שתוצג למשתמש בלחיצה:</label>
+                                <input type="text" id="cfg-blocked-message" class="input-lux" placeholder="תיקייה זו מוגנת. לקבלת גישה יש לפנות למנהל המערכת.">
+                            </div>
+                            <button class="btn-gold" id="btn-save-protected-policy" style="margin-top: 6px;">שמור מדיניות</button>
+                        </div>
+
+                        <!-- Box 2: מיתוג וטקסטים -->
+                        <div class="setting-box-card">
+                            <h4 class="box-title-gold">טקסטים ומיתוג עמדה</h4>
+                            <div class="form-group-lux">
+                                <label>שם המוסד / הסטודיו:</label>
+                                <input type="text" id="cfg-studio-name" class="input-lux">
+                            </div>
+                            <div class="form-group-lux">
+                                <label>טקסט מסך פתיחה (Idle):</label>
+                                <input type="text" id="cfg-idle-prompt" class="input-lux">
+                            </div>
+                            <button class="btn-dark" id="btn-save-branding" style="margin-top: 10px;">שמור שינויים</button>
+                        </div>
+
+                        <!-- Box 2b: הודעת מערכת במסך הפתיחה -->
+                        <div class="setting-box-card" id="card-announcement-settings">
+                            <h4 class="box-title-gold">הודעת מערכת במסך הפתיחה</h4>
+                            <p class="text-muted" style="margin-bottom: 14px;">הצגת הודעה או מודעה במסך הפתיחה (כשאין כונן מחובר). ניתן לבחור תמונה, קובץ TXT, Markdown או מסמך Word (DOCX).</p>
+                            
+                            <div class="form-group-lux">
+                                <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; color: var(--text-primary); font-weight: 600;">
+                                    <input type="checkbox" id="cfg-announcement-enabled" style="width: 18px; height: 18px; accent-color: var(--gold-primary, #C99A3E); cursor: pointer;">
+                                    <span>הפעל הצגת הודעת מערכת במסך הפתיחה</span>
+                                </label>
+                            </div>
+
+                            <div class="form-group-lux">
+                                <label>בחירת קובץ להצגה (תמונה / TXT / MD / Word DOCX):</label>
+                                <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                                    <button type="button" class="btn-gold" id="btn-pick-announcement-file" style="padding: 8px 16px; font-size: 0.9rem;">📁 בחר קובץ מהמחשב...</button>
+                                    <span id="lbl-announcement-filename" class="text-muted" style="font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 250px;">לא נבחר קובץ</span>
+                                    <button type="button" class="btn-dark" id="btn-clear-announcement-file" style="padding: 6px 12px; font-size: 0.82rem; display: none;">נקה קובץ</button>
+                                </div>
+                            </div>
+
+                            <div class="form-group-lux">
+                                <label>תוכן טקסט / מרקדאון / HTML (ניתן לעריכה ידנית):</label>
+                                <textarea id="cfg-announcement-content" class="input-lux" rows="4" style="resize: vertical; font-family: monospace; font-size: 0.9rem;" placeholder="הקלד כאן הודעה ידנית או בחר קובץ מהמחשב..."></textarea>
+                            </div>
+
+                            <div class="form-group-lux" style="display: flex; gap: 20px; align-items: center; flex-wrap: wrap;">
+                                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text-primary); font-size: 0.9rem;">
+                                    <input type="checkbox" id="cfg-announcement-autoscroll" checked style="width: 16px; height: 16px; accent-color: var(--gold-primary, #C99A3E); cursor: pointer;">
+                                    <span>גלילה איטית בלולאה רציפה כשהתוכן ארוך</span>
+                                </label>
+                                <div style="display: flex; align-items: center; gap: 8px;">
+                                    <label style="font-size: 0.88rem; color: var(--text-secondary);">מהירות גלילה:</label>
+                                    <input type="number" id="cfg-announcement-speed" class="input-lux" value="25" min="10" max="100" style="width: 75px; padding: 4px 8px; text-align: center;">
+                                    <span style="font-size: 0.82rem; color: var(--text-secondary);">פיקסל/שנייה</span>
+                                </div>
+                            </div>
+
+                            <!-- תצוגה מקדימה חיה -->
+                            <div class="form-group-lux" style="margin-top: 14px;">
+                                <label>תצוגה מקדימה (כפי שיופיע במסך הפתיחה):</label>
+                                <div id="announcement-preview-box" style="background: #111925; border: 1px solid #6F5225; border-radius: 8px; padding: 14px 16px; min-height: 80px; max-height: 140px; overflow-y: auto; position: relative;">
+                                    <div id="preview-announcement-body" style="color: #F1E6C8; font-size: 0.9rem; line-height: 1.5; text-align: center;">
+                                        <span class="text-muted">אין תוכן להצגה</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <button class="btn-gold" id="btn-save-announcement" style="margin-top: 12px;">שמור הודעת מערכת</button>
+                        </div>
+
+                        <!-- Box 3: תחזוקת מערכת הפעלה (Windows Exit) -->
+                        <div class="setting-box-card">
+                            <h4 class="box-title-gold" style="color: var(--accent-red);">תחזוקת Windows</h4>
+                            <p class="text-muted" style="margin-bottom: 14px;">יציאה מבוקרת מה-Lockdown אל שולחן העבודה של Windows לצורך עדכוני מערכת (קוד יציאה 100).</p>
+                            <button class="btn-dark" id="btn-exit-maintenance" style="color: var(--accent-red); border-color: rgba(239, 68, 68, 0.5);">⚠️ יציאה לתחזוקת Windows</button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- =================================================================
+                     PANE 6: AUDIT LOGS (יומן מערכת)
+                     ================================================================= -->
+                <section class="admin-pane" id="pane-logs">
+                    <div class="pane-header-lux">
+                        <div class="flex-between">
+                            <h2 class="pane-title-gold">יומן מערכת (Audit Logs)</h2>
+                            <select id="log-filter-cat" class="input-lux" style="width: auto;">
+                                <option value="">כל הקטגוריות</option>
+                                <option value="Copy">העתקות</option>
+                                <option value="Request">בקשות</option>
+                                <option value="Admin">פעולות מנהל</option>
+                                <option value="Security">אבטחה</option>
+                                <option value="System">מערכת</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="logs-table-wrapper">
+                        <table class="files-luxury-table">
+                            <thead>
+                                <tr>
+                                    <th>מועד</th>
+                                    <th>קטגוריה</th>
+                                    <th>חומרה</th>
+                                    <th>פעולה</th>
+                                    <th>פרטים</th>
+                                </tr>
+                            </thead>
+                            <tbody id="admin-logs-tbody">
+                                <tr><td colspan="5" class="text-center text-muted">טוען יומן...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+            </main>
+        </div>
+
+        <!-- Persistent Luxury Status Footer Bar (Matching Image 3) -->
+        <footer class="status-bar-footer">
+            <div class="status-item">
+                <span id="admin-stat-app-version">גרסה: 1.1.5</span>
+            </div>
+            <div class="status-divider"></div>
+
+            <div class="status-item">
+                <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+                <span id="admin-stat-machine-name">STUDIO-PC-01</span>
+            </div>
+            <div class="status-divider"></div>
+
+            <div class="status-item">
+                <svg viewBox="0 0 24 24"><path d="M3 5.5L10 4.5V11.5H3V5.5ZM3 12.5H10V19.5L3 18.5V12.5ZM11 4.3L21 3V11.5H11V4.3ZM11 12.5H21V21L11 19.7V12.5Z" fill="currentColor"/></svg>
+                <span id="admin-stat-os-version">Windows 11 Pro</span>
+            </div>
+            <div class="status-divider"></div>
+
+            <div class="status-item">
+                <svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="6" y1="12" x2="18" y2="12"></line><circle cx="16" cy="15" r="1"></circle></svg>
+                <span id="admin-stat-disk-free">דיסק: 0 GB פנויים</span>
+            </div>
+            <div class="status-divider"></div>
+
+            <div class="status-item">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                <span id="admin-stat-clock">10:42</span>
+            </div>
+            <div class="status-divider"></div>
+
+            <div class="status-item">
+                <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                <span id="admin-stat-date">01/09/2026</span>
+            </div>
+        </footer>
+
+    </div>
+
+    <!-- Set / Remove Password Modal -->
+    <div class="modal-overlay" id="modal-set-folder-pwd">
+        <div class="modal-box">
+            <h3 class="modal-gold-title" id="pwd-modal-folder-name">הגנת תיקייה - קוד אחראי</h3>
+            <p class="modal-sub-text" id="pwd-modal-sub-text">התיקייה תוגן ותדרוש את "קוד האחראי" המשותף של העמדה לצפייה ולהעתקה.</p>
+            <p class="text-muted" style="font-size: 0.88rem; margin: 10px 0 15px 0;">(את קוד האחראי ניתן לעדכן בכל עת בלשונית "הגדרות מערכת")</p>
+            <input type="hidden" id="admin-folder-new-pwd" value="">
+            <div class="modal-btn-row" style="margin-top: 20px;">
+                <button class="btn-dark" id="btn-cancel-set-pwd">ביטול</button>
+                <button class="btn-danger" id="btn-remove-set-pwd" style="display: none;">הסר הגנה</button>
+                <button class="btn-gold" id="btn-confirm-set-pwd">הפעל הגנת קוד אחראי</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="../shared/bridge.js"></script>
+    <script src="../shared/status-bar.js"></script>
+    <script src="../shared/components/dialog/dialog.js"></script>
+    <script src="../shared/components/pin-pad/pin-pad.js"></script>
+    <script src="../shared/components/on-screen-keyboard/keyboard.js"></script>
+    <script src="../shared/components/file-explorer/file-explorer.js"></script>
+    <script src="admin.js"></script>
+    <script src="admin-requests.js"></script>
+    <script src="admin-folders.js"></script>
+    <script src="admin-settings.js"></script>
+</body>
+</html>

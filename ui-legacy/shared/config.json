@@ -1,0 +1,21 @@
+{
+  "studioName": "שמעתא - עמדת שיעורים",
+  "idlePromptText": "חבר כונן USB כדי להתחיל",
+  "copyButtonText": "העתקת שיעור",
+  "requestButtonText": "בקשת הוספת שיעור",
+  "primaryColor": "#C99A3E",
+  "backgroundColor": "#0B1018",
+  "textColor": "#F1E6C8",
+  "logoPath": "../shared/assets/crest.png",
+  "backgroundImagePath": "",
+  "enableAnimations": true,
+  "noiseReductionFolders": [],
+  "customTexts": {},
+  "idleAnnouncementEnabled": false,
+  "idleAnnouncementTitle": "הודעת מערכת",
+  "idleAnnouncementType": "none",
+  "idleAnnouncementContent": "",
+  "idleAnnouncementFileName": "",
+  "idleAnnouncementAutoScroll": true,
+  "idleAnnouncementScrollSpeed": 25
+}

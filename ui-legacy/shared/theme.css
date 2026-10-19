@@ -1,0 +1,334 @@
+/* ==========================================================================
+   SHMA'ATA KIOSK - LUXURY GOLDEN HEBREW DESIGN SYSTEM
+   Matching Exact Reference Screenshots (Images 1, 2, 3, 4)
+   ========================================================================== */
+
+/* Offline-first Typography & Design System */
+
+:root {
+    /* Base Colors */
+    --bg-base: #0B1018;
+    --bg-surface: #111925;
+    --bg-card: #151E2C;
+    --bg-card-bottom: #121A26;
+    --bg-card-hover: #192334;
+    --bg-card-active: #1D293C;
+
+    /* Gold & Bronze Palette */
+    --gold-primary: #C99A3E;
+    --gold-highlight: #E8C56A;
+    --gold-deep: #8A6424;
+    --gold-line: #6F5225;
+    --gold-subtle: #6F5225;
+    --gold-light: #E8C56A;
+    --gold-bright: #E8C56A;
+    --gold-muted: #8A6424;
+    --gold-dark: #573E18;
+    --gold-border: #6F5225;
+    --gold-border-light: #8A6424;
+    --gold-border-focus: #C99A3E;
+
+    /* Gradients */
+    --grad-gold-btn: linear-gradient(180deg, #E8C56A 0%, #C99A3E 52%, #8A6424 100%);
+    --grad-gold-btn-hover: linear-gradient(180deg, #EED284 0%, #D4A74B 52%, #966F2C 100%);
+    --grad-gold-active: linear-gradient(90deg, #6F5225 0%, #433215 100%);
+    --grad-card: linear-gradient(180deg, #151E2C 0%, #121A26 100%);
+
+    /* Text Colors */
+    --text-gold-title: #E8C56A;
+    --text-primary: #F1E6C8;
+    --text-secondary: #8FA4BC;
+    --text-muted: #64758B;
+    --text-dark-btn: #15110A;
+
+    /* Accents */
+    --accent-green: #2EA043;
+    --accent-red: #DA3633;
+    --accent-blue: #388BFD;
+
+    /* Border Radii */
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 16px;
+    --radius-xl: 22px;
+    --radius-full: 9999px;
+
+    /* Shadows & Glows */
+    --gold-glow: 0 0 20px rgba(201, 154, 62, 0.18);
+    --gold-glow-subtle: 0 0 14px rgba(201, 154, 62, 0.14);
+    --card-shadow: 0 12px 30px -8px rgba(3, 6, 10, 0.75), inset 0 1px 0 rgba(241, 230, 200, 0.04);
+
+    /* Fonts (Offline-safe local fallbacks) */
+    --font-serif: 'Frank Ruhl Libre', 'David Libre', 'David', 'Narkisim', 'Times New Roman', serif;
+    --font-sans: 'Heebo', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --transition-fast: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-drag: none;
+}
+
+body {
+    font-family: var(--font-sans);
+    direction: rtl;
+    background-color: var(--bg-base);
+    background-image: 
+        radial-gradient(ellipse at 50% 40%, rgba(17, 26, 39, 0.95) 0%, rgba(8, 13, 20, 0.98) 70%, #05080d 100%);
+    color: var(--text-primary);
+    min-height: 100vh;
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    padding: 12px;
+}
+
+/* Outer Ornate Screen Container (Golden Double Frame) */
+.screen-outer-frame {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--gold-line);
+    outline: 1px solid rgba(111, 82, 37, 0.25);
+    outline-offset: 3px;
+    border-radius: var(--radius-lg);
+    background: var(--bg-surface);
+    position: relative;
+    overflow: hidden;
+    box-shadow: inset 0 0 80px rgba(4, 7, 12, 0.85), 0 14px 40px rgba(2, 4, 8, 0.7);
+}
+
+/* Subtle background ornament watermark */
+.screen-outer-frame::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 650px;
+    height: 650px;
+    background-image: url('assets/crest.png');
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center;
+    opacity: 0.025;
+    pointer-events: none;
+}
+
+/* Persistent Luxury Status Footer Bar */
+.status-bar-footer {
+    height: 52px;
+    border-top: 1px solid rgba(111, 82, 37, 0.4);
+    background: rgba(9, 13, 20, 0.98);
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    padding: 0 24px;
+    color: #6C8198;
+    font-size: 0.88rem;
+    z-index: 20;
+}
+
+.status-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 500;
+}
+
+.status-item svg {
+    width: 16px;
+    height: 16px;
+    stroke: var(--gold-deep);
+    fill: none;
+    opacity: 0.75;
+}
+
+.status-divider {
+    width: 1px;
+    height: 18px;
+    background: rgba(111, 82, 37, 0.25);
+}
+
+/* Gold Buttons */
+.btn-gold {
+    background: var(--grad-gold-btn);
+    color: var(--text-dark-btn);
+    font-family: var(--font-serif);
+    font-weight: 800;
+    font-size: 1.15rem;
+    border: 1px solid #8A6424;
+    border-top-color: #E8C56A;
+    border-radius: var(--radius-md);
+    padding: 12px 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    cursor: pointer;
+    box-shadow: 0 4px 16px rgba(11, 16, 24, 0.6), inset 0 1px 0 rgba(255, 245, 215, 0.45);
+    transition: var(--transition-fast);
+    outline: none;
+}
+
+.btn-gold:hover {
+    background: var(--grad-gold-btn-hover);
+    box-shadow: 0 6px 20px rgba(201, 154, 62, 0.28), inset 0 1px 0 rgba(255, 250, 230, 0.55);
+    transform: translateY(-1px);
+}
+
+.btn-gold:active {
+    background: #E8C56A;
+    transform: translateY(1px);
+    box-shadow: 0 2px 8px rgba(11, 16, 24, 0.8), inset 0 1px 2px rgba(87, 62, 24, 0.6);
+}
+
+.btn-gold:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    filter: grayscale(80%);
+    box-shadow: none;
+}
+
+.btn-dark {
+    background: #151E2C;
+    border: 1px solid var(--gold-line);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-weight: 600;
+    font-size: 0.95rem;
+    border-radius: var(--radius-md);
+    padding: 10px 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+    box-shadow: inset 0 1px 0 rgba(241, 230, 200, 0.04);
+    transition: var(--transition-fast);
+}
+
+.btn-dark:hover {
+    background: #1A2536;
+    border-color: var(--gold-primary);
+    color: var(--text-primary);
+    box-shadow: 0 4px 12px rgba(3, 6, 10, 0.5);
+}
+
+/* Modals */
+.modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(6, 9, 14, 0.88);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: var(--transition-fast), visibility var(--transition-fast);
+}
+
+.modal-overlay.active {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+
+.modal-box {
+    background: linear-gradient(180deg, #151E2C 0%, #121A26 100%);
+    border: 1px solid var(--gold-line);
+    box-shadow: 0 20px 50px rgba(2, 4, 8, 0.85), inset 0 1px 0 rgba(241, 230, 200, 0.06), var(--gold-glow);
+    border-radius: var(--radius-lg);
+    width: 90%;
+    max-width: 500px;
+    padding: 34px;
+    transform: scale(0.92);
+    transition: var(--transition-fast);
+}
+
+.modal-overlay.active .modal-box {
+    transform: scale(1);
+}
+
+/* Scrollbars */
+::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+}
+::-webkit-scrollbar-track {
+    background: rgba(8, 12, 18, 0.7);
+}
+::-webkit-scrollbar-thumb {
+    background: rgba(111, 82, 37, 0.5);
+    border-radius: var(--radius-full);
+}
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(201, 154, 62, 0.65);
+}
+
+/* ==========================================================================
+   RESPONSIVE DESIGN (Narrow Screens, Tablets & Touch Monitors)
+   ========================================================================== */
+
+@media (max-width: 900px) {
+    .status-bar-footer {
+        height: auto;
+        min-height: 46px;
+        padding: 6px 16px;
+        gap: 8px 14px;
+        flex-wrap: wrap;
+        justify-content: center;
+        font-size: 0.85rem;
+    }
+    
+    .status-divider {
+        height: 14px;
+    }
+}
+
+@media (max-width: 640px) {
+    body {
+        padding: 4px;
+    }
+
+    .screen-outer-frame {
+        border-radius: var(--radius-md);
+        outline-offset: 1px;
+    }
+
+    .status-bar-footer {
+        padding: 6px 8px;
+        gap: 6px 10px;
+        font-size: 0.78rem;
+    }
+
+    .status-divider {
+        display: none;
+    }
+
+    .status-item {
+        gap: 5px;
+    }
+
+    .status-item svg {
+        width: 14px;
+        height: 14px;
+    }
+
+    .modal-box {
+        width: 95%;
+        max-width: 100%;
+        padding: 20px 16px;
+        max-height: 90vh;
+        overflow-y: auto;
+    }
+}
