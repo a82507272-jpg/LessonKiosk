@@ -7,6 +7,7 @@ x86/
 [Oo]bj/
 publish/
 publish-obfuscated/
+publish.bac/
 test-singlefile/
 LessonKiosk/
 [Tt]est[Rr]esults/
@@ -34,3 +35,11 @@ Thumbs.db
 ehthumbs.db
 Desktop.ini
 $RECYCLE.BIN/
+
+## Local AI tooling & non-source docs/mockups
+.agent/
+.agents/
+GEMINI.md
+PROJECT_MEMORY.md
+docs/
+shmaata_ux_diagram.md
