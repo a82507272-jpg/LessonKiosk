@@ -1,9 +1,11 @@
 using System.Text.Json;
+using LessonKiosk.App;
 using LessonKiosk.Core.Models;
 using LessonKiosk.Core.Services;
 using LessonKiosk.Enforcement;
 using LessonKiosk.Presentation.WebBridge;
 using LessonKiosk.Presentation.WebBridge.Commands;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace LessonKiosk.Tests;
 
@@ -518,6 +520,142 @@ public class WebBridgeTests : IDisposable
         var errorLog = Assert.Single(logs, l => l.Action == "WebCommandError");
         Assert.Equal("testThrow", errorLog.Details["action"]);
         Assert.Equal("test-fail-1", errorLog.Details["messageId"]);
+    }
+
+    [Fact]
+    public async Task UpdateConfigCommand_MergesPartialConfig_WithoutOverwritingExistingFields()
+    {
+        // Arrange
+        var configPath = Path.Combine(_configDir, "config.json");
+        var configService = new ConfigService(configPath);
+        var initialConfig = new AppDesignConfig
+        {
+            StudioName = "בית מדרש היכל התורה",
+            LessonsRootPath = @"D:\CustomLessons",
+            DestinationFolderName = "שיעורים מיוחדים",
+            NoiseReductionFolders = ["Folder1", "Folder2"],
+            PrimaryColor = "#000000"
+        };
+        await configService.UpdateConfigAsync(initialConfig);
+
+        var updateCommand = new UpdateConfigCommand(configService);
+
+        // Act - Send only primaryColor update in lowercase/camelCase
+        using var patchDoc = JsonDocument.Parse("{\"primaryColor\": \"#2563EB\"}");
+        var result = await updateCommand.ExecuteAsync(patchDoc.RootElement);
+
+        // Assert
+        Assert.NotNull(result);
+        var loadedConfig = await configService.GetConfigAsync();
+        Assert.Equal("#2563EB", loadedConfig.PrimaryColor);
+        Assert.Equal("בית מדרש היכל התורה", loadedConfig.StudioName);
+        Assert.Equal(@"D:\CustomLessons", loadedConfig.LessonsRootPath);
+        Assert.Equal("שיעורים מיוחדים", loadedConfig.DestinationFolderName);
+        Assert.Equal(["Folder1", "Folder2"], loadedConfig.NoiseReductionFolders);
+    }
+
+    [Fact]
+    public void WebBridge_All38Commands_RegisteredWithUniqueActions()
+    {
+        using var sp = AppBootstrapper.BuildServiceProvider(_testRoot, isDevMode: true);
+        var commands = sp.GetServices<IWebCommand>().ToList();
+
+        Assert.Equal(38, commands.Count);
+
+        var actions = commands.Select(c => c.Action).ToList();
+        var uniqueActions = actions.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        Assert.Equal(actions.Count, uniqueActions.Count);
+    }
+
+    [Fact]
+    public async Task WebBridge_AllAdminCommands_AreBlockedInKioskMode()
+    {
+        using var sp = AppBootstrapper.BuildServiceProvider(_testRoot, isDevMode: false);
+        var commands = sp.GetServices<IWebCommand>().ToList();
+        var adminGate = new AdminExitGate(_ => false);
+        var router = new WebMessageRouter(commands, adminGate);
+
+        var adminCommands = commands.Where(c => c.RequiresAdmin).ToList();
+        Assert.Equal(15, adminCommands.Count);
+
+        foreach (var cmd in adminCommands)
+        {
+            string reqJson = JsonSerializer.Serialize(new
+            {
+                id = $"req-{cmd.Action}",
+                action = cmd.Action,
+                payload = new { }
+            });
+
+            string respJson = await router.RouteMessageAsync(reqJson);
+            using var doc = JsonDocument.Parse(respJson);
+            var root = doc.RootElement;
+
+            Assert.False(root.GetProperty("success").GetBoolean(), $"Command '{cmd.Action}' should be blocked in kiosk mode.");
+            Assert.Equal("AdminPermissionDenied", root.GetProperty("errorType").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task SubmitRequestCommand_WhenInKioskMode_EnforcesUsbBoundary()
+    {
+        // Arrange
+        var logService = new LogService(_logsDir);
+        var passwordService = new FolderPasswordService(Path.Combine(_configDir, "pwd.json"), _lessonsDir);
+        var queueService = new RequestQueueService(logService, passwordService, pendingDirectory: _pendingDir, lessonsRootDirectory: _lessonsDir);
+        var usbWatcher = new UsbWatcherService(new FreeSpaceCalculator(_ => 1000000000), null, logService)
+        {
+            IncludeInternalDrives = false
+        };
+        var adminGate = new AdminExitGate(_ => false);
+        var cmd = new SubmitRequestCommand(queueService, usbWatcher, adminGate);
+
+        // קובץ אודיו על כונן פנימי מקומי (שאינו ברשימת ה-USB)
+        string localAudioFile = Path.Combine(_testRoot, "internal_shiur.mp3");
+        await File.WriteAllBytesAsync(localAudioFile, [1, 2, 3]);
+
+        var payload = JsonDocument.Parse(JsonSerializer.Serialize(new
+        {
+            sourceFilePath = localAudioFile,
+            studentName = "יוסי"
+        })).RootElement;
+
+        // Act & Assert 1: במצב קיוסק, נסיון הגשה מכונן מקומי שאינו USB נחסם עם UnauthorizedAccessException
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => cmd.ExecuteAsync(payload));
+
+        // Act & Assert 2: במצב מנהל, הגשה מכל נתיב מורשית
+        var adminAllowedGate = new AdminExitGate(_ => true);
+        await adminAllowedGate.TryEnterAdminModeAsync("anything");
+        var adminCmd = new SubmitRequestCommand(queueService, usbWatcher, adminAllowedGate);
+        var res = await adminCmd.ExecuteAsync(payload);
+        Assert.NotNull(res);
+    }
+
+    [Fact]
+    public void PickAnnouncementFileCommand_FileExceedsLimit_ThrowsInvalidOperationException()
+    {
+        // 1. תמונה מעל 10MB
+        string largeImagePath = Path.Combine(_testRoot, "large_image.png");
+        using (var fs = new FileStream(largeImagePath, FileMode.Create, FileAccess.Write))
+        {
+            fs.SetLength(11 * 1024 * 1024); // 11MB
+        }
+
+        var exImage = Assert.Throws<InvalidOperationException>(() =>
+            PickAnnouncementFileCommand.ProcessAnnouncementFile(largeImagePath));
+        Assert.Contains("חורג מהמגבלה המותרת", exImage.Message);
+
+        // 2. מסמך/טקסט מעל 5MB
+        string largeDocPath = Path.Combine(_testRoot, "large_text.txt");
+        using (var fs = new FileStream(largeDocPath, FileMode.Create, FileAccess.Write))
+        {
+            fs.SetLength(6 * 1024 * 1024); // 6MB
+        }
+
+        var exDoc = Assert.Throws<InvalidOperationException>(() =>
+            PickAnnouncementFileCommand.ProcessAnnouncementFile(largeDocPath));
+        Assert.Contains("חורג מהמגבלה המותרת", exDoc.Message);
     }
 
     private class TestThrowingCommand : IWebCommand

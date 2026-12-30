@@ -56,6 +56,20 @@ describe('IdleView Component', () => {
     expect(zichronImg.getAttribute('src')).toBe('/assets/zichron-yehuda-crest.png')
   })
 
+  it('normalizes legacy logoPath to /assets/crest.png', () => {
+    vi.mocked(useKioskStore).mockReturnValue({
+      ...defaultMockState,
+      appConfig: {
+        ...defaultMockState.appConfig,
+        logoPath: '../shared/assets/crest.png',
+      },
+    } as any)
+
+    render(<IdleView onAdminTrigger={mockAdminTrigger} />)
+    const crestImg = screen.getByAltText('שמעתא - מערכת שיעורי תורה')
+    expect(crestImg.getAttribute('src')).toBe('/assets/crest.png')
+  })
+
   it('renders prompt text and studio branding', () => {
     render(<IdleView onAdminTrigger={mockAdminTrigger} />)
 
@@ -115,5 +129,31 @@ describe('IdleView Component', () => {
 
     fireEvent.click(secretTrigger!)
     expect(mockAdminTrigger).toHaveBeenCalled()
+  })
+
+  it('does not render dev button when isDevMode is false', () => {
+    vi.mocked(useKioskStore).mockReturnValue({
+      ...defaultMockState,
+      isDevMode: false,
+    } as any)
+
+    render(<IdleView onAdminTrigger={mockAdminTrigger} />)
+    expect(screen.queryByText(/הדמה חיבור USB/i)).toBeNull()
+    expect(screen.queryByText(/מצב מפתח: כוננים פנימיים/i)).toBeNull()
+  })
+
+  it('renders dev button when isDevMode is true and toggles internal drives', () => {
+    vi.mocked(useKioskStore).mockReturnValue({
+      ...defaultMockState,
+      isDevMode: true,
+      internalDrivesActive: false,
+    } as any)
+
+    render(<IdleView onAdminTrigger={mockAdminTrigger} />)
+    const devBtn = screen.getByText(/הדמה חיבור USB/i)
+    expect(devBtn).toBeDefined()
+
+    fireEvent.click(devBtn)
+    expect(mockToggleDevDrives).toHaveBeenCalled()
   })
 })

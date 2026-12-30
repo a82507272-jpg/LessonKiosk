@@ -10,6 +10,7 @@ public class ProcessWatchdog : IDisposable
 {
     private readonly HashSet<string> _forbiddenProcesses = new(StringComparer.OrdinalIgnoreCase);
     private readonly System.Timers.Timer _timer;
+    private int _isChecking;
     private bool _isDisposed;
 
     /// <summary>
@@ -69,34 +70,43 @@ public class ProcessWatchdog : IDisposable
     /// </summary>
     public void CheckProcesses()
     {
-        foreach (var procName in _forbiddenProcesses)
+        if (Interlocked.CompareExchange(ref _isChecking, 1, 0) != 0) return;
+
+        try
         {
-            try
+            foreach (var procName in _forbiddenProcesses)
             {
-                var processes = Process.GetProcessesByName(procName);
-                foreach (var p in processes)
+                try
                 {
-                    try
+                    var processes = Process.GetProcessesByName(procName);
+                    foreach (var p in processes)
                     {
-                        p.Kill();
-                        IntrusionAttemptDetected?.Invoke(this, new IntrusionAttemptEventArgs(
-                            "ForbiddenProcessTerminated",
-                            $"נסגר תהליך אסור: {procName} (PID: {p.Id})"));
-                    }
-                    catch (Exception ex)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"[ProcessWatchdog] Failed to kill process {procName}: {ex.Message}");
-                    }
-                    finally
-                    {
-                        p.Dispose();
+                        try
+                        {
+                            p.Kill();
+                            IntrusionAttemptDetected?.Invoke(this, new IntrusionAttemptEventArgs(
+                                "ForbiddenProcessTerminated",
+                                $"נסגר תהליך אסור: {procName} (PID: {p.Id})"));
+                        }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"[ProcessWatchdog] Failed to kill process {procName}: {ex.Message}");
+                        }
+                        finally
+                        {
+                            p.Dispose();
+                        }
                     }
                 }
+                catch
+                {
+                    // התעלמות משגיאות גישה
+                }
             }
-            catch
-            {
-                // התעלמות משגיאות גישה
-            }
+        }
+        finally
+        {
+            _isChecking = 0;
         }
     }
 

@@ -57,4 +57,45 @@ public class DocxAnnouncementReaderTests
         Assert.Contains("<strong>שימו לב:</strong>", html);
         Assert.Contains("השיעור יתקיים במועדו.", html);
     }
+
+    [Fact]
+    public void ReadToHtml_WithExplicitValZeroOrFalse_DoesNotApplyBoldOrItalicFormatting()
+    {
+        // Arrange
+        using var memoryStream = new MemoryStream();
+        using (var archive = new ZipArchive(memoryStream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var docEntry = archive.CreateEntry("word/document.xml");
+            using var entryStream = docEntry.Open();
+            using var writer = new StreamWriter(entryStream, Encoding.UTF8);
+
+            writer.Write(@"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?>
+<w:document xmlns:w=""http://schemas.openxmlformats.org/wordprocessingml/2006/main"">
+  <w:body>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b w:val=""0""/>
+          <w:i w:val=""false""/>
+          <w:u w:val=""off""/>
+        </w:rPr>
+        <w:t>טקסט רגיל ללא הדגשה</w:t>
+      </w:r>
+    </w:p>
+  </w:body>
+</w:document>");
+        }
+
+        memoryStream.Position = 0;
+
+        // Act
+        var html = DocxAnnouncementReader.ReadToHtml(memoryStream);
+
+        // Assert
+        Assert.NotNull(html);
+        Assert.DoesNotContain("<strong>", html);
+        Assert.DoesNotContain("<em>", html);
+        Assert.DoesNotContain("<u>", html);
+        Assert.Contains("טקסט רגיל ללא הדגשה", html);
+    }
 }

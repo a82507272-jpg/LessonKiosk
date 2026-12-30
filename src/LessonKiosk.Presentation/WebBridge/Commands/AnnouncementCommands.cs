@@ -74,7 +74,27 @@ public class PickAnnouncementFileCommand : IWebCommand
 
     public static (string type, string content, bool isHtml) ProcessAnnouncementFile(string filePath)
     {
-        var ext = Path.GetExtension(filePath)?.ToLowerInvariant() ?? "";
+        var fileInfo = new FileInfo(filePath);
+        if (!fileInfo.Exists)
+        {
+            throw new FileNotFoundException($"הקובץ לא נמצא: {filePath}");
+        }
+
+        var ext = fileInfo.Extension?.ToLowerInvariant() ?? "";
+
+        // בדיקת סף גודל קובץ: עד 10MB לתמונות ו-5MB למסמכים וטקסט
+        const long maxImageBytes = 10 * 1024 * 1024;
+        const long maxDocBytes = 5 * 1024 * 1024;
+
+        bool isImage = ext is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp" or ".gif";
+        long maxAllowed = isImage ? maxImageBytes : maxDocBytes;
+        int maxAllowedMb = isImage ? 10 : 5;
+
+        if (fileInfo.Length > maxAllowed)
+        {
+            throw new InvalidOperationException($"גודל קובץ ההודעה ({fileInfo.Length / (1024 * 1024.0):F1}MB) חורג מהמגבלה המותרת (עד {maxAllowedMb}MB).");
+        }
+
         switch (ext)
         {
             case ".png":

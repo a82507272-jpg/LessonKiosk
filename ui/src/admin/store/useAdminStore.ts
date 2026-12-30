@@ -67,9 +67,9 @@ export interface AdminState {
   requestMaintenanceExit: () => Promise<void>
 }
 
-function countTreeFiles(node: FolderNode | null): number {
+export function countTreeFiles(node: FolderNode | null): number {
   if (!node) return 0
-  let count = node.files ? node.files.length : (node.fileCount || 0)
+  let count = node.files && node.files.length > 0 ? node.files.length : node.fileCount || 0
   if (node.subFolders && node.subFolders.length > 0) {
     for (const sub of node.subFolders) {
       count += countTreeFiles(sub)

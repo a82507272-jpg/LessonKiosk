@@ -202,7 +202,6 @@ flowchart TB
 | **`LessonKiosk.NoiseReduction`** | מודול מורחב (שלב ב') לתמיכה בסינון והפחתת רעשי רקע באמצעות מודל בינה מלאכותית מקומי. כברירת מחדל מוזרק מנוע `NullNoiseReductionEngine`. | .NET 8 |
 | **`LessonKiosk.Tests`** | פרויקט בדיקות היחידה. כולל 37 בדיקות אוטומטיות מקיפות הבודקות העתקה אטומית, סיסמאות, עץ תיקיות, מניעת זליגת נתיבים, ושירותי שחזור. | `xunit`, `Moq` |
 | **`ui/`** | ממשק משתמש מודרני, נקי ונגיש ב-React 19 + TypeScript + Vite SWC + Tailwind CSS + shadcn/ui. | React, Vite, Tailwind CSS, shadcn/ui, TanStack Table |
-| **`ui-legacy/`** | קוד ממשק ה-Vanilla JS ההיסטורי (נשמר לגיבוי והתייחסות). | — |
 
 ---
 
@@ -251,7 +250,6 @@ c:\Users\temporary\Desktop\shma'ata\
 │   ├── vite.config.ts                 # קונפיגורציית Vite Multi-Page
 │   ├── tailwind.config.js             # הגדרות עיצוב Slate & Royal Blue
 │   └── components.json                # הגדרות shadcn/ui
-├── ui-legacy\                         # קוד ממשק ה-Vanilla JS ההיסטורי (שמור לגיבוי והתייחסות)
 ├── data\                              # תיקיית נתונים מקומית (נוצרת אוטומטית בהרצה)
 │   ├── lessons\                       # ספריית שיעורי התורה המרכזית של העמדה
 │   ├── pending\                       # קבצי שמע של בקשות שממתינות לאישור

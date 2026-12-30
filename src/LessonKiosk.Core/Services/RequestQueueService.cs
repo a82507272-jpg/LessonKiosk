@@ -107,15 +107,26 @@ public class RequestQueueService : IRequestQueueService
             : Path.GetFileNameWithoutExtension(fileInfo.Name);
 
         // העתקת הקובץ לתיקיית Pending הפנימית המאובטחת דרך מנוע ההעתקה האחוד
-        if (_fileCopyService != null)
+        try
         {
-            await _fileCopyService.CopySingleFileAsync(sourceFilePath, pendingFilePath, effectiveLessonName, cancellationToken);
+            if (_fileCopyService != null)
+            {
+                await _fileCopyService.CopySingleFileAsync(sourceFilePath, pendingFilePath, effectiveLessonName, cancellationToken);
+            }
+            else
+            {
+                await using var sourceStream = new FileStream(sourceFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, true);
+                await using var targetStream = new FileStream(pendingFilePath, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, true);
+                await sourceStream.CopyToAsync(targetStream, cancellationToken);
+            }
         }
-        else
+        catch
         {
-            await using var sourceStream = new FileStream(sourceFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, true);
-            await using var targetStream = new FileStream(pendingFilePath, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, true);
-            await sourceStream.CopyToAsync(targetStream, cancellationToken);
+            if (File.Exists(pendingFilePath))
+            {
+                try { File.Delete(pendingFilePath); } catch { }
+            }
+            throw;
         }
 
         var request = new PendingRequest
@@ -179,11 +190,6 @@ public class RequestQueueService : IRequestQueueService
             _lock.Release();
         }
 
-        if (!File.Exists(request.PendingFilePath))
-        {
-            throw new FileNotFoundException($"קובץ הבקשה הזמני לא נמצא בדיסק: {request.PendingFilePath}");
-        }
-
         // קביעת תיקיית היעד הסופית (אם המנהל בחר יעד חלופי, או יעד מבוקש, או תיקיית ברירת מחדל)
         string targetFolderRelative = overrideTargetFolderPath
             ?? request.RequestedTargetFolderPath
@@ -200,18 +206,6 @@ public class RequestQueueService : IRequestQueueService
 
         ValidateInsideLessonsRoot(finalTargetDir);
 
-        if (!Directory.Exists(finalTargetDir))
-        {
-            Directory.CreateDirectory(finalTargetDir);
-        }
-
-        // הפעלת Hook להסרת רעשים במידה ומוגדרת עבור התיקייה (סעיף 10 באפיון)
-        string fileToMove = request.PendingFilePath;
-        if (_noiseReductionEngine.IsEnabledForFolder(targetFolderRelative))
-        {
-            fileToMove = await _noiseReductionEngine.ProcessAsync(request.PendingFilePath);
-        }
-
         // יצירת שם ייחודי במידה וקובץ באותו שם כבר קיים בתיקיית היעד (שימוש בשם השיעור או בשם הקובץ המקורי)
         string ext = Path.GetExtension(request.OriginalFileName);
         string lessonFileName = !string.IsNullOrWhiteSpace(request.LessonName)
@@ -224,15 +218,46 @@ public class RequestQueueService : IRequestQueueService
         }
 
         string destinationCandidate = Path.Combine(finalTargetDir, lessonFileName);
-        string finalDestinationPath = _duplicateService.GenerateUniqueFilePath(destinationCandidate);
+        string finalDestinationPath;
 
-        // העברת הקובץ באופן סופי לתיקיית השיעורים
-        File.Move(fileToMove, finalDestinationPath, overwrite: false);
-
-        // אם היה קובץ זמני שעבר עיבוד רעשים ונשאר קובץ ה-Pending המקורי, מנקים אותו
-        if (!fileToMove.Equals(request.PendingFilePath, StringComparison.OrdinalIgnoreCase) && File.Exists(request.PendingFilePath))
+        // אם הקובץ לא קיים ב-pending, בודקים אם כבר הועבר בהצלחה ליעד בניסיון קודם שקרס לפני שמירת מטא-דאטה
+        if (!File.Exists(request.PendingFilePath))
         {
-            try { File.Delete(request.PendingFilePath); } catch { }
+            if (!string.IsNullOrEmpty(request.FinalTargetPath) && File.Exists(request.FinalTargetPath))
+            {
+                finalDestinationPath = request.FinalTargetPath;
+            }
+            else if (File.Exists(destinationCandidate))
+            {
+                finalDestinationPath = destinationCandidate;
+            }
+            else
+            {
+                throw new FileNotFoundException($"קובץ הבקשה הזמני לא נמצא בדיסק: {request.PendingFilePath}");
+            }
+        }
+        else
+        {
+            if (!Directory.Exists(finalTargetDir))
+            {
+                Directory.CreateDirectory(finalTargetDir);
+            }
+
+            // הפעלת Hook להסרת רעשים במידה ומוגדרת עבור התיקייה (סעיף 10 באפיון)
+            string fileToMove = request.PendingFilePath;
+            if (_noiseReductionEngine.IsEnabledForFolder(targetFolderRelative))
+            {
+                fileToMove = await _noiseReductionEngine.ProcessAsync(request.PendingFilePath);
+            }
+
+            finalDestinationPath = _duplicateService.GenerateUniqueFilePath(destinationCandidate);
+            File.Move(fileToMove, finalDestinationPath, overwrite: false);
+
+            // אם היה קובץ זמני שעבר עיבוד רעשים ונשאר קובץ ה-Pending המקורי, מנקים אותו
+            if (!fileToMove.Equals(request.PendingFilePath, StringComparison.OrdinalIgnoreCase) && File.Exists(request.PendingFilePath))
+            {
+                try { File.Delete(request.PendingFilePath); } catch { }
+            }
         }
 
         await _lock.WaitAsync(cancellationToken);
@@ -368,18 +393,48 @@ public class RequestQueueService : IRequestQueueService
             if (_isLoaded)
                 return;
 
+            string bakPath = _metadataFilePath + ".bak";
+            bool loadedFromPrimary = false;
+
             if (File.Exists(_metadataFilePath))
             {
-                string json = await File.ReadAllTextAsync(_metadataFilePath, cancellationToken);
-                var data = JsonSerializer.Deserialize<Dictionary<string, PendingRequest>>(json, JsonOptions);
-                if (data != null)
+                try
                 {
-                    _requests = new Dictionary<string, PendingRequest>(data, StringComparer.OrdinalIgnoreCase);
+                    string json = await File.ReadAllTextAsync(_metadataFilePath, cancellationToken);
+                    var data = JsonSerializer.Deserialize<Dictionary<string, PendingRequest>>(json, JsonOptions);
+                    if (data != null)
+                    {
+                        _requests = new Dictionary<string, PendingRequest>(data, StringComparer.OrdinalIgnoreCase);
+                        loadedFromPrimary = true;
+                    }
+                }
+                catch (JsonException)
+                {
+                    // קובץ ראשי פגום - ננסה שחזור מקובץ הגיבוי
                 }
             }
-            else
+
+            if (!loadedFromPrimary)
             {
-                _requests = new Dictionary<string, PendingRequest>(StringComparer.OrdinalIgnoreCase);
+                if (File.Exists(bakPath))
+                {
+                    try
+                    {
+                        string bakJson = await File.ReadAllTextAsync(bakPath, cancellationToken);
+                        var data = JsonSerializer.Deserialize<Dictionary<string, PendingRequest>>(bakJson, JsonOptions);
+                        _requests = data != null
+                            ? new Dictionary<string, PendingRequest>(data, StringComparer.OrdinalIgnoreCase)
+                            : new Dictionary<string, PendingRequest>(StringComparer.OrdinalIgnoreCase);
+                    }
+                    catch
+                    {
+                        _requests = new Dictionary<string, PendingRequest>(StringComparer.OrdinalIgnoreCase);
+                    }
+                }
+                else
+                {
+                    _requests = new Dictionary<string, PendingRequest>(StringComparer.OrdinalIgnoreCase);
+                }
             }
 
             _isLoaded = true;
@@ -395,7 +450,22 @@ public class RequestQueueService : IRequestQueueService
         EnsurePendingDirectoryExists();
         string json = JsonSerializer.Serialize(_requests, JsonOptions);
         string tempPath = _metadataFilePath + ".tmp";
+        string bakPath = _metadataFilePath + ".bak";
+
         await File.WriteAllTextAsync(tempPath, json, cancellationToken);
+
+        if (File.Exists(_metadataFilePath))
+        {
+            try
+            {
+                File.Copy(_metadataFilePath, bakPath, overwrite: true);
+            }
+            catch
+            {
+                // גיבוי בשיטת Best Effort
+            }
+        }
+
         File.Move(tempPath, _metadataFilePath, overwrite: true);
     }
 

@@ -158,6 +158,10 @@ export function KeyboardProvider({ children }: { children: React.ReactNode }) {
       if (!target) return
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') {
         const inputEl = target as HTMLInputElement | HTMLTextAreaElement
+        // Ignore inputs inside PIN Pad modal or marked to ignore virtual keyboard
+        if (inputEl.closest('[data-testid="pin-pad-modal"]') || inputEl.dataset.noVirtualKeyboard === 'true') {
+          return
+        }
         // Ignore non-textual inputs (range sliders, file, checkbox, radio, button, submit, color)
         const ignoredTypes = ['file', 'checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color']
         if (inputEl.tagName === 'INPUT' && ignoredTypes.includes((inputEl as HTMLInputElement).type)) {

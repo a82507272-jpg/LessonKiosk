@@ -20,12 +20,14 @@ public class LicenseService : ILicenseService
     private readonly MachineIdService _machineIdService;
     private readonly string _licenseFilePath;
     private readonly string _trialFilePath;
+    private readonly Func<DateTimeOffset> _timeProvider;
 
-    public LicenseService(MachineIdService machineIdService, string configDir)
+    public LicenseService(MachineIdService machineIdService, string configDir, Func<DateTimeOffset>? timeProvider = null)
     {
         _machineIdService = machineIdService;
         _licenseFilePath  = Path.Combine(configDir, "license.json");
         _trialFilePath    = Path.Combine(configDir, "trial.json");
+        _timeProvider     = timeProvider ?? (() => DateTimeOffset.UtcNow);
     }
 
     /// <inheritdoc />
@@ -56,7 +58,7 @@ public class LicenseService : ILicenseService
             var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
             var license = JsonSerializer.Deserialize<LicenseFile>(json, options);
 
-            if (license is null)
+            if (license is null || string.IsNullOrWhiteSpace(license.Signature) || string.IsNullOrWhiteSpace(license.MachineId))
                 return Invalid();
 
             // בדיקת שלמות ה-Signature
@@ -92,34 +94,58 @@ public class LicenseService : ILicenseService
     private async Task<LicenseValidationResult> ValidateTrialAsync(CancellationToken ct)
     {
         DateTimeOffset firstRun;
+        string currentId = _machineIdService.GetMachineId();
 
         if (File.Exists(_trialFilePath))
         {
-            // קריאת תאריך הפעלה ראשונה
+            // קריאת תאריך הפעלה ראשונה ואימות חתימת HMAC
             try
             {
                 string json = await File.ReadAllTextAsync(_trialFilePath, ct);
                 var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
                 var trial = JsonSerializer.Deserialize<TrialFile>(json, options);
-                if (trial is null || !DateTimeOffset.TryParse(trial.FirstRunAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out firstRun))
-                    firstRun = DateTimeOffset.UtcNow;
+                if (trial is null ||
+                    string.IsNullOrWhiteSpace(trial.Signature) ||
+                    !DateTimeOffset.TryParse(trial.FirstRunAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out firstRun))
+                {
+                    return new LicenseValidationResult { Status = LicenseStatus.TrialExpired, TrialDaysRemaining = 0 };
+                }
+
+                string expectedSig = ComputeSignature(currentId, trial.FirstRunAt);
+                if (!CryptographicOperations.FixedTimeEquals(
+                        Encoding.UTF8.GetBytes(expectedSig),
+                        Encoding.UTF8.GetBytes(trial.Signature)))
+                {
+                    return new LicenseValidationResult { Status = LicenseStatus.TrialExpired, TrialDaysRemaining = 0 };
+                }
             }
             catch
             {
-                firstRun = DateTimeOffset.UtcNow;
+                return new LicenseValidationResult { Status = LicenseStatus.TrialExpired, TrialDaysRemaining = 0 };
             }
         }
         else
         {
-            // יצירת קובץ trial.json — הפעלה ראשונה
-            firstRun = DateTimeOffset.UtcNow;
-            await WriteTrialFileAsync(firstRun, ct);
+            // יצירת קובץ trial.json — הפעלה ראשונה עם חתימה מאובטחת
+            firstRun = _timeProvider();
+            await WriteTrialFileAsync(firstRun, currentId, ct);
         }
 
-        int daysElapsed = (int)(DateTimeOffset.UtcNow - firstRun).TotalDays;
-        int daysRemaining = Math.Max(0, TrialDays - daysElapsed);
+        DateTimeOffset now = _timeProvider();
+        if (now < firstRun)
+        {
+            // זוהתה הזזת שעון המערכת לאחור לפני תאריך ההפעלה הראשונה
+            return new LicenseValidationResult
+            {
+                Status = LicenseStatus.TrialExpired,
+                TrialDaysRemaining = 0
+            };
+        }
 
-        if (daysRemaining > 0)
+        int daysElapsed = (int)(now - firstRun).TotalDays;
+        int daysRemaining = Math.Clamp(TrialDays - daysElapsed, 0, TrialDays);
+
+        if (daysRemaining > 0 && daysElapsed < TrialDays)
         {
             return new LicenseValidationResult
             {
@@ -135,11 +161,33 @@ public class LicenseService : ILicenseService
         };
     }
 
-    private async Task WriteTrialFileAsync(DateTimeOffset firstRun, CancellationToken ct)
+    private async Task WriteTrialFileAsync(DateTimeOffset firstRun, string machineId, CancellationToken ct)
     {
-        var trial = new TrialFile { FirstRunAt = firstRun.ToString("O", CultureInfo.InvariantCulture) };
+        string? dir = Path.GetDirectoryName(_trialFilePath);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        string firstRunStr = firstRun.ToString("O", CultureInfo.InvariantCulture);
+        var trial = new TrialFile
+        {
+            FirstRunAt = firstRunStr,
+            Signature = ComputeSignature(machineId, firstRunStr)
+        };
         string json = JsonSerializer.Serialize(trial, new JsonSerializerOptions { WriteIndented = true });
-        await File.WriteAllTextAsync(_trialFilePath, json, ct);
+
+        string tempPath = _trialFilePath + ".tmp";
+        try
+        {
+            await File.WriteAllTextAsync(tempPath, json, ct);
+            File.Move(tempPath, _trialFilePath, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+            throw;
+        }
     }
 
     // ────────────────────────────────────────────────

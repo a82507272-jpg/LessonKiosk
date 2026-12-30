@@ -18,17 +18,19 @@ public class InputGuard : IDisposable
     private const int WM_RBUTTONDOWN = 0x0204;
     private const int WM_RBUTTONUP = 0x0205;
 
-    private const int VK_TAB = 0x09;
-    private const int VK_ESCAPE = 0x1B;
-    private const int VK_F4 = 0x73;
-    private const int VK_LWIN = 0x5B;
-    private const int VK_RWIN = 0x5C;
-    private const int VK_CONTROL = 0x11;
-    private const int VK_MENU = 0x12; // Alt
-    private const int VK_SHIFT = 0x10;
-    private const int VK_X = 0x58;
-    private const int VK_D = 0x44;
-    private const int VK_F12 = 0x7B;
+    public const int VK_TAB = 0x09;
+    public const int VK_ESCAPE = 0x1B;
+    public const int VK_SPACE = 0x20;
+    public const int VK_F4 = 0x73;
+    public const int VK_LWIN = 0x5B;
+    public const int VK_RWIN = 0x5C;
+    public const int VK_CONTROL = 0x11;
+    public const int VK_MENU = 0x12; // Alt
+    public const int VK_SHIFT = 0x10;
+    public const int VK_A = 0x41;
+    public const int VK_D = 0x44;
+    public const int VK_X = 0x58;
+    public const int VK_F12 = 0x7B;
 
     private delegate nint HookProc(int nCode, nint wParam, nint lParam);
 
@@ -89,9 +91,7 @@ public class InputGuard : IDisposable
         _keyboardProc = KeyboardHookCallback;
         _mouseProc = MouseHookCallback;
 
-        using var curProcess = Process.GetCurrentProcess();
-        using var curModule = curProcess.MainModule;
-        nint moduleHandle = curModule != null ? GetModuleHandle(curModule.ModuleName) : nint.Zero;
+        nint moduleHandle = GetModuleHandle(null);
 
         _keyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, _keyboardProc, moduleHandle, 0);
         _mouseHook = SetWindowsHookEx(WH_MOUSE_LL, _mouseProc, moduleHandle, 0);
@@ -120,57 +120,77 @@ public class InputGuard : IDisposable
         if (nCode >= 0 && (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN))
         {
             int vkCode = Marshal.ReadInt32(lParam);
-
-            // 1. קיצור חירום ישיר ברמת החומרה: Ctrl + Alt + Shift + F12 (עוקף דפדפן, מחייב סיסמה ב-WPF)
-            if (vkCode == VK_F12 && IsKeyPressed(VK_CONTROL) && IsKeyPressed(VK_MENU) && IsKeyPressed(VK_SHIFT))
+            if (HandleKeyDown(vkCode, IsKeyPressed))
             {
-                EmergencyExitRequested?.Invoke(this, EventArgs.Empty);
                 return 1; // בליעת המקש
-            }
-
-            // 2. בדיקת שילוב המקשים הנסתר הרגיל: Ctrl + Alt + Shift + X (תמיד פעיל!)
-            if (vkCode == VK_X && IsKeyPressed(VK_CONTROL) && IsKeyPressed(VK_MENU) && IsKeyPressed(VK_SHIFT))
-            {
-                SecretComboDetected?.Invoke(this, EventArgs.Empty);
-                return 1; // בליעת המקש כדי שלא יישלח לאפליקציה
-            }
-
-            // 3. בדיקת שילוב מקשים למצב פיתוח בלבד: Ctrl + Shift + D או Ctrl + Alt + D
-            if (IsDevMode && vkCode == VK_D && IsKeyPressed(VK_CONTROL) && (IsKeyPressed(VK_SHIFT) || IsKeyPressed(VK_MENU)))
-            {
-                DevToggleInternalDrivesRequested?.Invoke(this, EventArgs.Empty);
-                return 1; // בליעת המקש
-            }
-
-            // אם איננו חוסמים מקשי מערכת (מצב פיתוח), מאפשרים מעבר חופשי
-            if (!BlockDangerousKeys)
-            {
-                return CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
-            }
-
-            // חסימת מקש Windows (LWIN, RWIN)
-            if (vkCode is VK_LWIN or VK_RWIN)
-            {
-                IntrusionAttemptDetected?.Invoke(this, new IntrusionAttemptEventArgs("BlockedKey", "נחסם מקש Windows"));
-                return 1;
-            }
-
-            // חסימת Alt+Tab, Alt+Esc, Alt+F4
-            if (IsKeyPressed(VK_MENU) && vkCode is VK_TAB or VK_ESCAPE or VK_F4)
-            {
-                IntrusionAttemptDetected?.Invoke(this, new IntrusionAttemptEventArgs("BlockedKeyCombo", $"נחסם שילוב Alt+{(Keys)vkCode}"));
-                return 1;
-            }
-
-            // חסימת Ctrl+Esc, Ctrl+Shift+Esc (Task Manager)
-            if (IsKeyPressed(VK_CONTROL) && vkCode == VK_ESCAPE)
-            {
-                IntrusionAttemptDetected?.Invoke(this, new IntrusionAttemptEventArgs("BlockedKeyCombo", "נחסם שילוב מנהל משימות / Ctrl+Esc"));
-                return 1;
             }
         }
 
         return CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
+    }
+
+    public bool HandleKeyDown(int vkCode, Func<int, bool>? isKeyPressedFunc = null)
+    {
+        var isPressed = isKeyPressedFunc ?? IsKeyPressed;
+
+        // 1. קיצור חירום ישיר ברמת החומרה: Ctrl + Alt + Shift + F12 (עוקף דפדפן, מחייב סיסמה ב-WPF)
+        if (vkCode == VK_F12 && isPressed(VK_CONTROL) && isPressed(VK_MENU) && isPressed(VK_SHIFT))
+        {
+            EmergencyExitRequested?.Invoke(this, EventArgs.Empty);
+            return true;
+        }
+
+        // 2. בדיקת שילוב המקשים הנסתר הרגיל: Ctrl + Alt + Shift + X או Ctrl + Shift + A (תמיד פעיל!)
+        if ((vkCode == VK_X && isPressed(VK_CONTROL) && isPressed(VK_MENU) && isPressed(VK_SHIFT)) ||
+            (vkCode == VK_A && isPressed(VK_CONTROL) && isPressed(VK_SHIFT) && !isPressed(VK_MENU)))
+        {
+            SecretComboDetected?.Invoke(this, EventArgs.Empty);
+            return true;
+        }
+
+        // 3. בדיקת שילוב מקשים למצב פיתוח בלבד: Ctrl + Shift + D או Ctrl + Alt + D
+        if (IsDevMode && vkCode == VK_D && isPressed(VK_CONTROL) && (isPressed(VK_SHIFT) || isPressed(VK_MENU)))
+        {
+            DevToggleInternalDrivesRequested?.Invoke(this, EventArgs.Empty);
+            return true;
+        }
+
+        // אם איננו חוסמים מקשי מערכת (מצב פיתוח), מאפשרים מעבר חופשי
+        if (!BlockDangerousKeys)
+        {
+            return false;
+        }
+
+        // חסימת מקש Windows (LWIN, RWIN) או כל מקש אחר שנלחץ כאשר מקש Windows מוחזק
+        if (vkCode is VK_LWIN or VK_RWIN || isPressed(VK_LWIN) || isPressed(VK_RWIN))
+        {
+            IntrusionAttemptDetected?.Invoke(this, new IntrusionAttemptEventArgs("BlockedKey", "נחסם מקש Windows"));
+            return true;
+        }
+
+        // חסימת Alt+Tab, Alt+Esc, Alt+F4, Alt+Space
+        if (isPressed(VK_MENU) && vkCode is VK_TAB or VK_ESCAPE or VK_F4 or VK_SPACE)
+        {
+            string keyName = vkCode switch
+            {
+                VK_TAB => "Tab",
+                VK_ESCAPE => "Escape",
+                VK_F4 => "F4",
+                VK_SPACE => "Space",
+                _ => vkCode.ToString()
+            };
+            IntrusionAttemptDetected?.Invoke(this, new IntrusionAttemptEventArgs("BlockedKeyCombo", $"נחסם שילוב Alt+{keyName}"));
+            return true;
+        }
+
+        // חסימת Ctrl+Esc, Ctrl+Shift+Esc (Task Manager)
+        if (isPressed(VK_CONTROL) && vkCode == VK_ESCAPE)
+        {
+            IntrusionAttemptDetected?.Invoke(this, new IntrusionAttemptEventArgs("BlockedKeyCombo", "נחסם שילוב מנהל משימות / Ctrl+Esc"));
+            return true;
+        }
+
+        return false;
     }
 
     private nint MouseHookCallback(int nCode, nint wParam, nint lParam)
@@ -228,11 +248,4 @@ public class InputGuard : IDisposable
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
-
-    private enum Keys
-    {
-        Tab = VK_TAB,
-        Escape = VK_ESCAPE,
-        F4 = VK_F4
-    }
 }

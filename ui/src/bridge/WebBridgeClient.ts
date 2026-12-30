@@ -25,6 +25,10 @@ const LONG_TIMEOUT_ACTIONS: ReadonlySet<ActionName> = new Set([
   'getFolderTree',
   'searchFolderTree',
   'getFolderFiles',
+  'submitRequest',
+  'approveRequest',
+  'pickFolder',
+  'pickAnnouncementFile',
 ])
 
 export class WebBridgeClient {
@@ -52,8 +56,15 @@ export class WebBridgeClient {
 
   private handleMessage = (event: MessageEvent<any>) => {
     const raw = event.data
-    const msg = typeof raw === 'string' ? (JSON.parse(raw) as any) : raw
-    if (!msg) return
+    let msg: any = raw
+    if (typeof raw === 'string') {
+      try {
+        msg = JSON.parse(raw)
+      } catch {
+        return
+      }
+    }
+    if (!msg || typeof msg !== 'object') return
 
     // Response message: has id and success boolean
     if (msg.id && typeof msg.success === 'boolean') {
@@ -90,6 +101,9 @@ export class WebBridgeClient {
     payload?: CommandPayloads[A],
   ): Promise<CommandReturns[A]> {
     if (!this.isWebView) {
+      if (import.meta.env.PROD) {
+        throw new BridgeError('WebView2 host is not available', 'HostUnavailable')
+      }
       if (!this.mockModule) {
         this.mockModule = await import('./browserMock')
       }
@@ -97,7 +111,7 @@ export class WebBridgeClient {
     }
 
     const id = `req_${++this.reqCounter}_${Date.now()}`
-    const timeoutMs = LONG_TIMEOUT_ACTIONS.has(action) ? 60_000 : 30_000
+    const timeoutMs = LONG_TIMEOUT_ACTIONS.has(action) ? 180_000 : 30_000
 
     return new Promise<CommandReturns[A]>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -107,8 +121,14 @@ export class WebBridgeClient {
 
       this.pending.set(id, { resolve, reject, timer })
 
-      const req: WebBridgeRequest = { id, action, payload }
-      window.chrome.webview.postMessage(req)
+      try {
+        const req: WebBridgeRequest = { id, action, payload }
+        window.chrome.webview.postMessage(req)
+      } catch (err: any) {
+        clearTimeout(timer)
+        this.pending.delete(id)
+        reject(new BridgeError(`Failed to send command "${action}": ${err?.message || err}`, 'SendFailed'))
+      }
     })
   }
 

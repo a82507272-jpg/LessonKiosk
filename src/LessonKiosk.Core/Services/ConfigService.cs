@@ -88,6 +88,10 @@ public class ConfigService : IConfigService
 
             if (config != null)
             {
+                if (config.LogoPath == "../shared/assets/crest.png" || config.LogoPath == "shared/assets/crest.png" || config.LogoPath == "assets/crest.png")
+                {
+                    config.LogoPath = "/assets/crest.png";
+                }
                 _cachedConfig = config;
             }
             else

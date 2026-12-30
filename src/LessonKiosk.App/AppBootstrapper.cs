@@ -87,12 +87,34 @@ public static class AppBootstrapper
             sp.GetRequiredService<ILessonsPathProvider>(),
             sp.GetRequiredService<IFileCopyService>()));
         services.AddSingleton<ICopyRecoveryService>(sp => new CopyRecoveryService(sp.GetRequiredService<ILogService>()));
-        services.AddSingleton<IUsbWatcherService>(sp => new UsbWatcherService(
-            sp.GetRequiredService<IFreeSpaceCalculator>(),
-            null,
-            sp.GetRequiredService<ILogService>())
+        services.AddSingleton<IUsbWatcherService>(sp =>
         {
-            IncludeInternalDrives = isDevMode
+            List<string>? excludedDrives = null;
+            string cfgFile = Path.Combine(configDir, "config.json");
+            if (File.Exists(cfgFile))
+            {
+                try
+                {
+                    string json = File.ReadAllText(cfgFile);
+                    var cfg = System.Text.Json.JsonSerializer.Deserialize<LessonKiosk.Core.Models.AppDesignConfig>(
+                        json,
+                        new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                    if (cfg?.ExcludedDrives != null && cfg.ExcludedDrives.Count > 0)
+                    {
+                        excludedDrives = cfg.ExcludedDrives;
+                    }
+                }
+                catch { }
+            }
+
+            return new UsbWatcherService(
+                sp.GetRequiredService<IFreeSpaceCalculator>(),
+                null,
+                sp.GetRequiredService<ILogService>(),
+                excludedDrives)
+            {
+                IncludeInternalDrives = isDevMode
+            };
         });
         services.AddSingleton<IFileCopyService>(sp => new FileCopyService(
             sp.GetRequiredService<IFreeSpaceCalculator>(),
@@ -114,10 +136,12 @@ public static class AppBootstrapper
             return new AdminExitGate(pwd => adminPwdService.VerifyAdminPasswordAsync(pwd), guard);
         });
 
-        services.AddSingleton<ILockdownProvider>(_ =>
+        services.AddSingleton<ILockdownProvider>(sp =>
             isDevMode
                 ? new DevNullLockdownProvider()
-                : LockdownProviderFactory.CreateProvider(Path.Combine(configDir, "enforcement.json")));
+                : LockdownProviderFactory.CreateProvider(
+                    Path.Combine(configDir, "enforcement.json"),
+                    sp.GetRequiredService<InputGuard>()));
         services.AddSingleton<HeartbeatService>();
 
         // 3. שכבת ה-Presentation (WebBridge Commands)
@@ -156,7 +180,10 @@ public static class AppBootstrapper
         services.AddSingleton<IWebCommand, CancelCopyCommand>();
         services.AddSingleton<IWebCommand, GetActiveJobsCommand>();
         services.AddSingleton<IWebCommand, GetConnectedDrivesCommand>();
-        services.AddSingleton<IWebCommand, SubmitRequestCommand>();
+        services.AddSingleton<IWebCommand>(sp => new SubmitRequestCommand(
+            sp.GetRequiredService<IRequestQueueService>(),
+            sp.GetRequiredService<IUsbWatcherService>(),
+            sp.GetRequiredService<AdminExitGate>()));
         services.AddSingleton<IWebCommand, GetPendingRequestsCommand>();
         services.AddSingleton<IWebCommand, GetAllRequestsCommand>();
         services.AddSingleton<IWebCommand, ApproveRequestCommand>();
@@ -174,7 +201,8 @@ public static class AppBootstrapper
         services.AddSingleton<IWebCommand, PickAnnouncementFileCommand>();
         services.AddSingleton<IWebCommand, GetLogsCommand>();
         services.AddSingleton<IWebCommand, RequestMaintenanceExitCommand>();
-        services.AddSingleton<IWebCommand, GetSystemInfoCommand>();
+        services.AddSingleton<IWebCommand>(sp => new GetSystemInfoCommand(isDevMode));
+        services.AddSingleton<IWebCommand>(sp => new OpenEmergencyExitCommand(() => sp.GetRequiredService<MainWindow>().OpenEmergencyExitDialog()));
         services.AddSingleton<IWebCommand>(sp => new DevToggleInternalDrivesCommand(
             sp.GetRequiredService<IUsbWatcherService>(),
             isDevMode));
@@ -194,7 +222,7 @@ public static class AppBootstrapper
             uiDir,
             sp.GetRequiredService<ILogService>(),
             sp.GetService<ILockdownProvider>(),
-            sp.GetService<IAdminPasswordService>(),
+            sp.GetRequiredService<IAdminPasswordService>(),
             sp.GetService<IFolderTreeService>(),
             pendingDir));
 

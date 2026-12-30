@@ -20,6 +20,11 @@ export function sortFolders(
   })
 }
 
+function parseDurationSeconds(str?: string): number {
+  if (!str) return 0
+  return str.split(':').reduce((acc, part) => acc * 60 + (parseInt(part, 10) || 0), 0)
+}
+
 export function sortFiles(
   files: LessonFile[],
   field: SortField,
@@ -32,7 +37,7 @@ export function sortFiles(
     } else if (field === 'size') {
       cmp = (a.sizeBytes || 0) - (b.sizeBytes || 0)
     } else if (field === 'duration') {
-      cmp = (a.formattedDuration || '').localeCompare(b.formattedDuration || '')
+      cmp = parseDurationSeconds(a.formattedDuration || a.duration) - parseDurationSeconds(b.formattedDuration || b.duration)
     } else if (field === 'date') {
       const timeA = a.lastModified ? new Date(a.lastModified).getTime() : 0
       const timeB = b.lastModified ? new Date(b.lastModified).getTime() : 0
@@ -41,3 +46,4 @@ export function sortFiles(
     return direction === 'asc' ? cmp : -cmp
   })
 }
+

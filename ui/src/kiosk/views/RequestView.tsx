@@ -52,7 +52,10 @@ export const RequestView: React.FC = () => {
   const [pickerFiles, setPickerFiles] = React.useState<LessonFile[]>([])
   const [pickerCurrentPath, setPickerCurrentPath] = React.useState<string>('')
   const [pickerLoading, setPickerLoading] = React.useState<boolean>(false)
+  const [usbLoadError, setUsbLoadError] = React.useState<string | null>(null)
   const [activeUsbDrive, setActiveUsbDrive] = React.useState<UsbDriveInfo | null>(selectedDrive)
+
+  const usbReqCounterRef = React.useRef(0)
 
   React.useEffect(() => {
     if (selectedDrive && !activeUsbDrive) {
@@ -64,7 +67,9 @@ export const RequestView: React.FC = () => {
     async (path: string, driveOverride?: UsbDriveInfo | null) => {
       const drive = driveOverride !== undefined ? driveOverride : (activeUsbDrive || selectedDrive)
       if (!drive) return
+      const reqId = ++usbReqCounterRef.current
       setPickerLoading(true)
+      setUsbLoadError(null)
       try {
         const targetPath = path && path.trim() ? path : drive.driveLetter
         const res = await bridge.send('browseFolder', {
@@ -73,6 +78,8 @@ export const RequestView: React.FC = () => {
           allowedUsbRoot: drive.driveLetter,
           allowedExtensions: ['.mp3', '.wav', '.m4a', '.flac', '.aac', '.wma'],
         })
+
+        if (reqId !== usbReqCounterRef.current) return
 
         if (res) {
           setPickerCurrentPath(res.currentPath || targetPath)
@@ -101,9 +108,16 @@ export const RequestView: React.FC = () => {
           setPickerFiles(mappedFiles)
         }
       } catch (err) {
-        console.warn('Failed to browse USB folder:', err)
+        if (reqId === usbReqCounterRef.current) {
+          console.warn('Failed to browse USB folder:', err)
+          setUsbLoadError('שגיאה בטעינת קבצים מכונן ה-USB')
+          setPickerFolders([])
+          setPickerFiles([])
+        }
       } finally {
-        setPickerLoading(false)
+        if (reqId === usbReqCounterRef.current) {
+          setPickerLoading(false)
+        }
       }
     },
     [activeUsbDrive, selectedDrive]
@@ -146,11 +160,16 @@ export const RequestView: React.FC = () => {
   const [repoCurrentPath, setRepoCurrentPath] = React.useState<string>('')
   const [repoFolders, setRepoFolders] = React.useState<Array<{ name: string; path: string }>>([])
   const [repoLoading, setRepoLoading] = React.useState<boolean>(false)
+  const [repoLoadError, setRepoLoadError] = React.useState<string | null>(null)
   const [isCreatingFolder, setIsCreatingFolder] = React.useState<boolean>(false)
   const [newFolderName, setNewFolderName] = React.useState<string>('')
 
+  const repoReqCounterRef = React.useRef(0)
+
   const loadRepoFolders = React.useCallback(async (path: string) => {
+    const reqId = ++repoReqCounterRef.current
     setRepoLoading(true)
+    setRepoLoadError(null)
     setIsCreatingFolder(false)
     setNewFolderName('')
     try {
@@ -158,6 +177,9 @@ export const RequestView: React.FC = () => {
         path: path || '',
         mode: 'folder',
       })
+
+      if (reqId !== repoReqCounterRef.current) return
+
       if (res) {
         setRepoCurrentPath(res.currentPath || path || '')
         setRepoFolders(
@@ -168,9 +190,15 @@ export const RequestView: React.FC = () => {
         )
       }
     } catch (err) {
-      console.warn('Failed to browse repository tree:', err)
+      if (reqId === repoReqCounterRef.current) {
+        console.warn('Failed to browse repository tree:', err)
+        setRepoLoadError('שגיאה בטעינת תיקיות ממאגר השיעורים')
+        setRepoFolders([])
+      }
     } finally {
-      setRepoLoading(false)
+      if (reqId === repoReqCounterRef.current) {
+        setRepoLoading(false)
+      }
     }
   }, [])
 
@@ -267,9 +295,9 @@ export const RequestView: React.FC = () => {
       <header className="h-14 px-3 sm:px-6 bg-white border-b border-slate-200 flex items-center justify-between gap-2 shrink-0 shadow-2xs min-w-0">
         <Button
           type="button"
-          variant="ghost"
+          variant="outline"
           onClick={() => switchView('main')}
-          className="flex items-center gap-1.5 text-slate-700 hover:text-slate-900 font-semibold text-xs sm:text-sm h-9 px-2 sm:px-3 rounded-xl shrink-0"
+          className="flex items-center gap-1.5 border border-slate-300 bg-white hover:bg-slate-50 hover:border-slate-400 active:bg-slate-100 text-slate-800 font-bold text-xs sm:text-sm h-9 px-3 rounded-xl shadow-2xs transition-all shrink-0 active:scale-95 cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           <span className="hidden sm:inline">חזרה לתפריט ראשי</span>
@@ -544,6 +572,7 @@ export const RequestView: React.FC = () => {
               files={pickerFiles}
               selectedPaths={new Set(sourceFilePath ? [sourceFilePath] : [])}
               isLoading={pickerLoading}
+              errorMessage={usbLoadError}
               onNavigate={(newPath) => loadUsbFolder(newPath)}
               onSelectionChange={() => {}}
               onFileClick={handleSelectUsbFile}
@@ -604,6 +633,10 @@ export const RequestView: React.FC = () => {
             {repoLoading ? (
               <div className="text-center py-10 text-slate-400 text-sm">
                 טוען תיקיות מהמאגר...
+              </div>
+            ) : repoLoadError ? (
+              <div className="text-center py-10 text-rose-500 font-medium text-sm">
+                {repoLoadError}
               </div>
             ) : repoFolders.length === 0 ? (
               <div className="text-center py-10 text-slate-400 text-sm">

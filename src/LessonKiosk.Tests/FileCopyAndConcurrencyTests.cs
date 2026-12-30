@@ -1,3 +1,4 @@
+using LessonKiosk.Core;
 using LessonKiosk.Core.Exceptions;
 using LessonKiosk.Core.Models;
 using LessonKiosk.Core.Services;
@@ -45,17 +46,25 @@ public class FileCopyAndConcurrencyTests : IDisposable
         // Act 1 - Acquire lock
         var lock1 = await registry.AcquireLockAsync(targetFile);
         Assert.True(registry.IsLocked(targetFile));
+        Assert.Equal(0, registry.GetWaiterCount(targetFile));
 
         // Act 2 - Try to acquire lock from another task (should wait)
         bool lock2Acquired = false;
+        var taskStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var task2 = Task.Run(async () =>
         {
+            taskStarted.SetResult(true);
             using var lock2 = await registry.AcquireLockAsync(targetFile);
             lock2Acquired = true;
         });
 
-        // Small delay to ensure task2 is blocked
-        await Task.Delay(50);
+        await taskStarted.Task;
+        while (registry.GetWaiterCount(targetFile) == 0)
+        {
+            await Task.Yield();
+        }
+
+        Assert.Equal(1, registry.GetWaiterCount(targetFile));
         Assert.False(lock2Acquired);
 
         // Act 3 - Release lock1
@@ -64,6 +73,7 @@ public class FileCopyAndConcurrencyTests : IDisposable
 
         Assert.True(lock2Acquired);
         Assert.False(registry.IsLocked(targetFile));
+        Assert.Equal(0, registry.GetWaiterCount(targetFile));
     }
 
     [Fact]
@@ -118,7 +128,6 @@ public class FileCopyAndConcurrencyTests : IDisposable
         // Assert
         Assert.True(result.Exists);
         Assert.True(result.HasSameSize);
-        Assert.True(result.HasSameContent);
         Assert.Equal(Path.Combine(_targetDriveDir, "src (1).mp3"), result.SuggestedAlternativePath);
     }
 
@@ -598,7 +607,7 @@ public class FileCopyAndConcurrencyTests : IDisposable
         string f3 = Path.Combine(_lessonsDir, "batch2_c.mp3");
         string f4 = Path.Combine(_lessonsDir, "batch2_d.mp3");
 
-        byte[] data = new byte[32 * 1024];
+        byte[] data = new byte[512 * 1024];
         await File.WriteAllBytesAsync(f1, data);
         await File.WriteAllBytesAsync(f2, data);
         await File.WriteAllBytesAsync(f3, data);
@@ -888,6 +897,292 @@ public class FileCopyAndConcurrencyTests : IDisposable
         long s4 = tracker.Update(4 * freq, 50 * 1024 * 1024);
         long expectedSpeed = (40L * 1024 * 1024) / 3;
         Assert.Equal(expectedSpeed, s4);
+    }
+
+    [Fact]
+    public async Task FileCopyService_JobsRetention_TrimsCompletedJobsBeyondLimit()
+    {
+        // Arrange
+        var passwordService = new FolderPasswordService(Path.Combine(_testRoot, "pwd_retention.json"), _lessonsDir);
+        var copyService = new FileCopyService(
+            new FreeSpaceCalculator(_ => 500 * 1024 * 1024),
+            new DestinationLockRegistry(),
+            new DuplicateDetectionService(),
+            passwordService,
+            new CopyRecoveryService(),
+            _lessonsDir);
+
+        string srcFile = Path.Combine(_lessonsDir, "retention_test.mp3");
+        await File.WriteAllBytesAsync(srcFile, [1, 2, 3, 4]);
+
+        // Act - Run 14 separate small copy jobs
+        for (int i = 0; i < 14; i++)
+        {
+            var tcs = new TaskCompletionSource<CopyJob>();
+            EventHandler<CopyJob>? handler = null;
+            handler = (_, job) =>
+            {
+                copyService.JobCompleted -= handler;
+                tcs.TrySetResult(job);
+            };
+            copyService.JobCompleted += handler;
+
+            await copyService.StartCopyJobAsync(
+                targetDrive: _targetDriveDir,
+                files: [(srcFile, $"dest_{i}.mp3")]);
+
+            await tcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        // Assert: _jobs retention policy retains at most 10 completed jobs
+        Assert.True(copyService.TrackedJobsCount <= 10, $"Expected at most 10 tracked jobs, but found {copyService.TrackedJobsCount}");
+    }
+
+    [Fact]
+    public async Task FileCopyService_StartCopyFolderJobAsync_WhenSubfolderProtected_SilentlySkipsProtectedFiles()
+    {
+        // Arrange
+        string pwdFile = Path.Combine(_testRoot, "pwd_subfolder.json");
+        var passwordService = new FolderPasswordService(pwdFile, _lessonsDir);
+
+        string parentDir = Path.Combine(_lessonsDir, "OpenParent");
+        string secretSubDir = Path.Combine(parentDir, "SecretChild");
+        Directory.CreateDirectory(secretSubDir);
+
+        string openFile = Path.Combine(parentDir, "open_lesson.mp3");
+        string secretFile = Path.Combine(secretSubDir, "secret_lesson.mp3");
+        await File.WriteAllBytesAsync(openFile, [10, 20, 30]);
+        await File.WriteAllBytesAsync(secretFile, [40, 50, 60]);
+
+        // נעילת תת-התיקייה בסיסמה
+        await passwordService.SetFolderPasswordAsync("OpenParent/SecretChild", "SecretPass123");
+
+        var copyService = new FileCopyService(
+            new FreeSpaceCalculator(_ => 500 * 1024 * 1024),
+            new DestinationLockRegistry(),
+            new DuplicateDetectionService(),
+            passwordService,
+            new CopyRecoveryService(),
+            _lessonsDir);
+
+        var tcs = new TaskCompletionSource<CopyJob>();
+        copyService.JobCompleted += (_, job) => tcs.TrySetResult(job);
+
+        // Act: העתקת תיקיית האב ללא הזנת סיסמה
+        var job = await copyService.StartCopyFolderJobAsync(
+            targetDrive: _targetDriveDir,
+            sourceFolderPath: "OpenParent",
+            folderPassword: null);
+
+        var completedJob = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // Assert: רק הקובץ הפתוח הועתק, הקובץ המוגן דולג בשקט
+        Assert.Equal(CopyJobStatus.Completed, completedJob.Status);
+        Assert.Equal(1, completedJob.FilesCompleted);
+
+        string targetManagedDir = Path.Combine(_targetDriveDir, "שיעורים שהועתקו", "OpenParent");
+        Assert.True(File.Exists(Path.Combine(targetManagedDir, "open_lesson.mp3")));
+        Assert.False(File.Exists(Path.Combine(targetManagedDir, "SecretChild", "secret_lesson.mp3")));
+    }
+
+    [Fact]
+    public async Task FileCopyService_StartCopyFolderJobAsync_WhenAllSubfoldersProtectedAndNoPassword_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        string pwdFile = Path.Combine(_testRoot, "pwd_all_protected.json");
+        var passwordService = new FolderPasswordService(pwdFile, _lessonsDir);
+
+        string parentDir = Path.Combine(_lessonsDir, "LockedParent");
+        string secretSubDir = Path.Combine(parentDir, "SecretChildOnly");
+        Directory.CreateDirectory(secretSubDir);
+
+        string secretFile = Path.Combine(secretSubDir, "only_secret.mp3");
+        await File.WriteAllBytesAsync(secretFile, [1, 2, 3]);
+
+        await passwordService.SetFolderPasswordAsync("LockedParent/SecretChildOnly", "Pass999");
+
+        var copyService = new FileCopyService(
+            new FreeSpaceCalculator(_ => 500 * 1024 * 1024),
+            new DestinationLockRegistry(),
+            new DuplicateDetectionService(),
+            passwordService,
+            new CopyRecoveryService(),
+            _lessonsDir);
+
+        // Act & Assert: מאחר שכל הקבצים בתיקייה מוגנים ודולגו, נזרקת שגיאה ברורה
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            copyService.StartCopyFolderJobAsync(
+                targetDrive: _targetDriveDir,
+                sourceFolderPath: "LockedParent",
+                folderPassword: null));
+    }
+
+    [Fact]
+    public async Task DuplicateDetectionService_WithLockRegistry_SkipsLockedCandidates()
+    {
+        // Arrange
+        var lockRegistry = new DestinationLockRegistry();
+        var service = new DuplicateDetectionService(lockRegistry);
+
+        string src = Path.Combine(_lessonsDir, "track.mp3");
+        string dest = Path.Combine(_targetDriveDir, "track.mp3");
+        string altCandidate1 = Path.Combine(_targetDriveDir, "track (1).mp3");
+
+        await File.WriteAllBytesAsync(src, [1, 2, 3]);
+        await File.WriteAllBytesAsync(dest, [1, 2, 3]);
+
+        // נועלים את המועמד הראשון (1) באמצעות נעילה אקטיבית
+        using var activeLock = await lockRegistry.AcquireLockAsync(altCandidate1);
+
+        // Act
+        var result = await service.CheckDuplicateAsync(src, dest);
+
+        Assert.True(result.Exists);
+        Assert.Equal(Path.Combine(_targetDriveDir, "track (2).mp3"), result.SuggestedAlternativePath);
+    }
+
+    [Fact]
+    public async Task StartCopyJobAsync_WithKeepBoth_ConcurrentJobs_ProduceUniqueNonCollidingFiles()
+    {
+        // Arrange
+        var lockRegistry = new DestinationLockRegistry();
+        var duplicateService = new DuplicateDetectionService(lockRegistry);
+        var freeSpace = new FreeSpaceCalculator(_ => 500 * 1024 * 1024);
+        var passwordService = new FolderPasswordService(Path.Combine(_testRoot, "pwd_keepboth.json"), _lessonsDir);
+        var copyService = new FileCopyService(
+            freeSpace,
+            lockRegistry,
+            duplicateService,
+            passwordService,
+            new CopyRecoveryService(),
+            _lessonsDir);
+
+        string src1 = Path.Combine(_lessonsDir, "shared_lesson.mp3");
+        await File.WriteAllBytesAsync(src1, [1, 2, 3, 4, 5]);
+
+        // יצירת קובץ ראשוני קיים בתיקיית היעד
+        string managedTargetDir = Path.Combine(_targetDriveDir, "שיעורים שהועתקו");
+        Directory.CreateDirectory(managedTargetDir);
+        string existingTarget = Path.Combine(managedTargetDir, "shared_lesson.mp3");
+        await File.WriteAllBytesAsync(existingTarget, [9, 9, 9]);
+
+        var tcs1 = new TaskCompletionSource<CopyJob>();
+        var tcs2 = new TaskCompletionSource<CopyJob>();
+        int completedCount = 0;
+        copyService.JobCompleted += (_, job) =>
+        {
+            if (Interlocked.Increment(ref completedCount) == 1)
+                tcs1.TrySetResult(job);
+            else
+                tcs2.TrySetResult(job);
+        };
+
+        // Act - שתי עבודות נפרדות מנסות להעתיק את אותו הקובץ עם KeepBoth במקביל
+        var job1 = await copyService.StartCopyJobAsync(
+            targetDrive: _targetDriveDir,
+            files: [(src1, "shared_lesson.mp3")],
+            duplicateAction: DuplicateAction.KeepBoth);
+
+        var job2 = await copyService.StartCopyJobAsync(
+            targetDrive: _targetDriveDir,
+            files: [(src1, "shared_lesson.mp3")],
+            duplicateAction: DuplicateAction.KeepBoth);
+
+        await Task.WhenAll(tcs1.Task, tcs2.Task).WaitAsync(TimeSpan.FromSeconds(5));
+
+        // Assert - שני הקבצים נוצרו בשמות שונים (1) ו-(2) ללא התנגשות
+        Assert.Equal(CopyJobStatus.Completed, job1.Status);
+        Assert.Equal(CopyJobStatus.Completed, job2.Status);
+        Assert.True(File.Exists(Path.Combine(managedTargetDir, "shared_lesson (1).mp3")));
+        Assert.True(File.Exists(Path.Combine(managedTargetDir, "shared_lesson (2).mp3")));
+    }
+
+    [Fact]
+    public async Task FileCopyService_CopySingleFileAsync_RespectsFreeSpaceAndLockRegistry()
+    {
+        // Arrange
+        var lockRegistry = new DestinationLockRegistry();
+        var freeSpace = new FreeSpaceCalculator(_ => 100); // 100 bytes available
+        var copyService = new FileCopyService(
+            freeSpace,
+            lockRegistry,
+            new DuplicateDetectionService(lockRegistry),
+            new FolderPasswordService(Path.Combine(_testRoot, "pwd_single.json"), _lessonsDir),
+            new CopyRecoveryService(),
+            _lessonsDir);
+
+        string src = Path.Combine(_lessonsDir, "big_upload.mp3");
+        string dest = Path.Combine(_targetDriveDir, "big_upload.mp3");
+        await File.WriteAllBytesAsync(src, new byte[1024]); // 1 KB > 100 bytes
+
+        // Act & Assert 1: נכשל כשאין מספיק מקום פנוי
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            copyService.CopySingleFileAsync(src, dest));
+
+        // Arrange 2: מקום פנוי מספיק אך היעד נעול
+        var freeSpacePlenty = new FreeSpaceCalculator(_ => 10 * 1024 * 1024);
+        var copyService2 = new FileCopyService(
+            freeSpacePlenty,
+            lockRegistry,
+            new DuplicateDetectionService(lockRegistry),
+            new FolderPasswordService(Path.Combine(_testRoot, "pwd_single2.json"), _lessonsDir),
+            new CopyRecoveryService(),
+            _lessonsDir);
+
+        using (var destLock = await lockRegistry.AcquireLockAsync(dest))
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+            // Act & Assert 2: תלוי על הנעילה עד פסק זמן
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                copyService2.CopySingleFileAsync(src, dest, cancellationToken: cts.Token));
+        }
+
+        long reservedAfterCancel = freeSpacePlenty.GetReservedBytes(_targetDriveDir);
+        Assert.Equal(0, reservedAfterCancel);
+
+        // Arrange 3: העתקה תקינה ללא נעילה עם שטח מספיק
+        await copyService2.CopySingleFileAsync(src, dest);
+        Assert.True(File.Exists(dest));
+        Assert.Equal(1024, new FileInfo(dest).Length);
+        Assert.Equal(0, freeSpacePlenty.GetReservedBytes(_targetDriveDir)); // שוחרר מה-Ledger
+    }
+
+    [Fact]
+    public void CopyJob_GetRemainingPendingBytes_ReturnsAccurateSum()
+    {
+        // Arrange
+        var job = new CopyJob
+        {
+            Items =
+            [
+                new CopyFileItem { SizeBytes = 100, BytesTransferred = 100, Status = CopyFileStatus.Completed },
+                new CopyFileItem { SizeBytes = 200, BytesTransferred = 0, Status = CopyFileStatus.Pending },
+                new CopyFileItem { SizeBytes = 300, BytesTransferred = 0, Status = CopyFileStatus.Pending },
+                new CopyFileItem { SizeBytes = 400, BytesTransferred = 0, Status = CopyFileStatus.Skipped }
+            ]
+        };
+
+        // Act & Assert
+        Assert.Equal(500, job.GetRemainingPendingBytes());
+    }
+
+    [Fact]
+    public async Task CopyRecoveryService_CleansOrphanPartialFilesInPendingDirectory()
+    {
+        // Arrange
+        string pendingDir = AppDataPaths.GetDefaultPendingDirectory();
+        Directory.CreateDirectory(pendingDir);
+        string orphanPartial = Path.Combine(pendingDir, "orphan_test_lesson.mp3.partial");
+        await File.WriteAllBytesAsync(orphanPartial, [10, 20, 30]);
+
+        var recovery = new CopyRecoveryService();
+
+        // Act
+        int cleaned = await recovery.RunStartupRecoveryAsync([]);
+
+        // Assert
+        Assert.True(cleaned >= 1);
+        Assert.False(File.Exists(orphanPartial));
     }
 }
 

@@ -18,8 +18,13 @@ public static class LockdownProviderFactory
     /// יוצר את ה-ILockdownProvider המתאים לפי הגדרות הקובץ או מצב ה-Debug.
     /// </summary>
     /// <param name="configFilePath">נתיב לקובץ enforcement.json אופציונלי</param>
+    /// <param name="inputGuard">מופע InputGuard מוזרק למניעת כפילות Hooks</param>
+    /// <param name="isExplorerRunning">בדיקה מותאמת אישית לפעילות explorer.exe (מאפשר בדיקות יחידה)</param>
     /// <returns>מימוש ILockdownProvider</returns>
-    public static ILockdownProvider CreateProvider(string? configFilePath = null)
+    public static ILockdownProvider CreateProvider(
+        string? configFilePath = null,
+        InputGuard? inputGuard = null,
+        Func<bool>? isExplorerRunning = null)
     {
         string configuredProvider = string.Empty;
 
@@ -48,13 +53,13 @@ public static class LockdownProviderFactory
         // 1. אם הוגדר מפורשות בקונפיג
         if (configuredProvider.Equals("ShellLauncher", StringComparison.OrdinalIgnoreCase))
         {
-            return new ShellLauncherLockdownProvider();
+            return new ShellLauncherLockdownProvider(inputGuard);
         }
         if (configuredProvider.Equals("Win32", StringComparison.OrdinalIgnoreCase)
             || configuredProvider.Equals("Win32Kiosk", StringComparison.OrdinalIgnoreCase)
             || configuredProvider.Equals("Win32Lockdown", StringComparison.OrdinalIgnoreCase))
         {
-            return new Win32LockdownProvider();
+            return new Win32LockdownProvider(inputGuard: inputGuard);
         }
         if (configuredProvider.Equals("DevNull", StringComparison.OrdinalIgnoreCase))
         {
@@ -65,7 +70,15 @@ public static class LockdownProviderFactory
             return new AssignedAccessLockdownProvider();
         }
 
-        // 2. ברירת מחדל: בסביבת Debug או כאשר יש Debugger מחובר - DevNull
+        // 2. ברירת מחדל: אם נמסר בודק Explorer (למשל בבדיקות יחידה) נבדוק לפיו
+        if (isExplorerRunning != null)
+        {
+            return isExplorerRunning()
+                ? new Win32LockdownProvider(inputGuard: inputGuard)
+                : new ShellLauncherLockdownProvider(inputGuard);
+        }
+
+        // 3. בסביבת Debug או כאשר מחובר Debugger - DevNull
 #if DEBUG
         return new DevNullLockdownProvider();
 #else
@@ -74,7 +87,22 @@ public static class LockdownProviderFactory
             return new DevNullLockdownProvider();
         }
 
-        return new ShellLauncherLockdownProvider();
+        // 4. בפרודקשן רגיל: אם explorer.exe רץ (איננו ב-Custom Shell), נבחר Win32 כדי להסתיר שורת משימות
+        return CheckIfExplorerRunning()
+            ? new Win32LockdownProvider(inputGuard: inputGuard)
+            : new ShellLauncherLockdownProvider(inputGuard);
 #endif
+    }
+
+    private static bool CheckIfExplorerRunning()
+    {
+        try
+        {
+            return Process.GetProcessesByName("explorer").Length > 0;
+        }
+        catch
+        {
+            return false;
+        }
     }
 }

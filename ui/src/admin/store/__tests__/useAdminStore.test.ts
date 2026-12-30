@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { useAdminStore } from '../useAdminStore'
+import { useAdminStore, countTreeFiles } from '../useAdminStore'
 import { bridge } from '@/bridge/WebBridgeClient'
+import type { FolderNode } from '@/bridge/bridgeTypes'
 
 describe('useAdminStore', () => {
   beforeEach(() => {
@@ -93,5 +94,52 @@ describe('useAdminStore', () => {
     })
     expect(success).toBe(true)
     expect(useAdminStore.getState().appConfig?.studioName).toBe('ישיבת אור ישראל')
+  })
+
+  it('countTreeFiles counts fileCount properly when files array is empty', () => {
+    const mockTree: FolderNode = {
+      name: 'שורש',
+      relativePath: '',
+      fullPath: 'C:\\lessons',
+      isPasswordProtected: false,
+      fileCount: 5,
+      files: [],
+      subFolders: [
+        {
+          name: 'בבא קמא',
+          relativePath: 'bava_kama',
+          fullPath: 'C:\\lessons\\bava_kama',
+          isPasswordProtected: false,
+          fileCount: 12,
+          files: [],
+          subFolders: [],
+        },
+      ],
+    }
+
+    expect(countTreeFiles(mockTree)).toBe(17)
+  })
+
+  it('refreshDashboard calculates totalLessonsCount from folder fileCount when includeFiles is false', async () => {
+    const mockTree: FolderNode = {
+      name: 'שורש',
+      relativePath: '',
+      fullPath: 'C:\\lessons',
+      isPasswordProtected: false,
+      fileCount: 20,
+      files: [],
+      subFolders: [],
+    }
+
+    vi.spyOn(bridge, 'send').mockImplementation(async (command: string) => {
+      if (command === 'getFolderTree') return mockTree
+      if (command === 'getConnectedDrives') return []
+      if (command === 'getPendingRequests') return []
+      if (command === 'getConfig') return null
+      return null
+    })
+
+    await useAdminStore.getState().refreshDashboard()
+    expect(useAdminStore.getState().totalLessonsCount).toBe(20)
   })
 })

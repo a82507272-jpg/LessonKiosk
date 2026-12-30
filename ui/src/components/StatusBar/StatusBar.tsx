@@ -58,7 +58,17 @@ export function StatusBar({ currentDrive, bridgeClient, className = '' }: Status
       .catch((err) => console.warn('Could not fetch system info:', err))
 
     const handleDriveConnected = (d: UsbDriveInfo) => setDrive(d)
-    const handleDriveDisconnected = () => setDrive(null)
+    const handleDriveDisconnected = (data?: { driveLetter?: string }) => {
+      const discLetter = (data?.driveLetter || '').toLowerCase()
+      setDrive((prev) => {
+        if (!prev || !discLetter || prev.driveLetter.toLowerCase() === discLetter) {
+          return currentDrive && currentDrive.driveLetter.toLowerCase() !== discLetter
+            ? currentDrive
+            : null
+        }
+        return prev
+      })
+    }
 
     activeBridge.on('usbConnected', handleDriveConnected)
     activeBridge.on('usbDisconnected', handleDriveDisconnected)

@@ -434,28 +434,6 @@ public class FolderTreeService : IFolderTreeService, IDisposable
         return node;
     }
 
-    private static int CountAudioFilesFast(DirectoryInfo dirInfo)
-    {
-        try
-        {
-            int count = 0;
-            foreach (var file in dirInfo.EnumerateFiles())
-            {
-                if (file.Attributes.HasFlag(FileAttributes.Hidden) || file.Name.StartsWith('.'))
-                    continue;
-
-                if (SupportedAudioExtensions.Contains(file.Extension))
-                {
-                    count++;
-                }
-            }
-            return count;
-        }
-        catch
-        {
-            return 0;
-        }
-    }
 
     private static List<LessonFile> LoadAudioFilesFromDirectory(string fullDirectoryPath, string relativeFolderPath, bool includeDuration = false)
     {
@@ -860,11 +838,14 @@ public class FolderTreeService : IFolderTreeService, IDisposable
         if (isAdmin)
         {
             string normalizedLessonsRoot = Path.GetFullPath(_lessonsRootDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (!normalizedTarget.StartsWith(normalizedLessonsRoot, StringComparison.OrdinalIgnoreCase))
+            bool isInside = normalizedTarget.StartsWith(normalizedLessonsRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            bool isExact = normalizedTarget.Equals(normalizedLessonsRoot, StringComparison.OrdinalIgnoreCase);
+
+            if (!isInside && !isExact)
             {
                 throw new UnauthorizedAccessException("למנהל מותר לבצע פעולות רק בתוך ספריית השיעורים.");
             }
-            if (forbidRootItself && normalizedTarget.Equals(normalizedLessonsRoot, StringComparison.OrdinalIgnoreCase))
+            if (forbidRootItself && isExact)
             {
                 throw new UnauthorizedAccessException("לא ניתן לשנות שם או למחוק את ספריית השיעורים הראשית.");
             }
@@ -877,11 +858,14 @@ public class FolderTreeService : IFolderTreeService, IDisposable
             }
 
             string normalizedUsbRoot = Path.GetFullPath(allowedUsbRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (!normalizedTarget.StartsWith(normalizedUsbRoot, StringComparison.OrdinalIgnoreCase))
+            bool isInside = normalizedTarget.StartsWith(normalizedUsbRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            bool isExact = normalizedTarget.Equals(normalizedUsbRoot, StringComparison.OrdinalIgnoreCase);
+
+            if (!isInside && !isExact)
             {
                 throw new UnauthorizedAccessException("חריגת הרשאה: ניסיון פעולה מחוץ לתיקיית היעד המורשית ב-USB נחסם.");
             }
-            if (forbidRootItself && normalizedTarget.Equals(normalizedUsbRoot, StringComparison.OrdinalIgnoreCase))
+            if (forbidRootItself && isExact)
             {
                 throw new UnauthorizedAccessException("לא ניתן לשנות שם או למחוק את תיקיית היעד הראשית ב-USB.");
             }

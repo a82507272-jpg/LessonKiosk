@@ -168,6 +168,63 @@ public class FolderBoundaryTests : IDisposable
     }
 
     [Fact]
+    public async Task ValidatePathBoundary_SisterPrefixPath_ThrowsUnauthorized_ForAdminAndKiosk()
+    {
+        // 1. ניסיון מנהל לבצע פעולות בתיקייה החולקת קידומת מחרוזתית עם ספריית השיעורים (למשל lessons_evil)
+        string sisterLessonsDir = _lessonsDir + "_evil";
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(async () =>
+        {
+            await _treeService.CreateFolderAsync(
+                parentPath: sisterLessonsDir,
+                folderName: "sub",
+                isAdmin: true);
+        });
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(async () =>
+        {
+            await _treeService.RenameEntryAsync(
+                targetPath: sisterLessonsDir,
+                newName: "renamed",
+                isAdmin: true);
+        });
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(async () =>
+        {
+            await _treeService.DeleteEntryAsync(
+                targetPath: sisterLessonsDir,
+                isAdmin: true);
+        });
+
+        // 2. ניסיון משתמש קיוסק לבצע פעולות בתיקייה החולקת קידומת מחרוזתית עם יעד ה-USB (למשל שיעורים שהועתקו_זדוני)
+        string sisterUsbDir = _usbManagedDir + "_evil";
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(async () =>
+        {
+            await _treeService.CreateFolderAsync(
+                parentPath: sisterUsbDir,
+                folderName: "sub",
+                isAdmin: false,
+                allowedUsbRoot: _usbManagedDir);
+        });
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(async () =>
+        {
+            await _treeService.RenameEntryAsync(
+                targetPath: sisterUsbDir,
+                newName: "renamed",
+                isAdmin: false,
+                allowedUsbRoot: _usbManagedDir);
+        });
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(async () =>
+        {
+            await _treeService.DeleteEntryAsync(
+                targetPath: sisterUsbDir,
+                isAdmin: false,
+                allowedUsbRoot: _usbManagedDir);
+        });
+    }
+
+    [Fact]
     public async Task SearchAsync_FindsMatchingFiles_AndSkipsProtectedFolders()
     {
         // קובץ ציבורי

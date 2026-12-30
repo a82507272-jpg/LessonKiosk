@@ -38,6 +38,7 @@ export const CopyView: React.FC<CopyViewProps> = ({ onFolderPasswordRequired }) 
     isCopying,
     startCopy,
     appendCopy,
+    setCopyDestination,
     currentCopyDestLabel,
     appConfig,
   } = useKioskStore()
@@ -46,17 +47,24 @@ export const CopyView: React.FC<CopyViewProps> = ({ onFolderPasswordRequired }) 
   const [folders, setFolders] = React.useState<FolderNode[]>([])
   const [files, setFiles] = React.useState<LessonFile[]>([])
   const [isLoading, setIsLoading] = React.useState<boolean>(false)
+  const [loadError, setLoadError] = React.useState<string | null>(null)
   const [destChoiceOpen, setDestChoiceOpen] = React.useState<boolean>(false)
   const [usbOrganizerOpen, setUsbOrganizerOpen] = React.useState<boolean>(false)
 
+  const reqCounterRef = React.useRef(0)
+
   // Direct load single folder without recursion
   const loadFolder = React.useCallback(async (targetPath: string) => {
+    const reqId = ++reqCounterRef.current
     setIsLoading(true)
+    setLoadError(null)
     try {
       const res = await bridge.send('browseFolder', {
         path: targetPath,
         mode: 'both',
       })
+
+      if (reqId !== reqCounterRef.current) return
 
       if (res) {
         setCurrentPath(res.currentPath || targetPath)
@@ -85,9 +93,16 @@ export const CopyView: React.FC<CopyViewProps> = ({ onFolderPasswordRequired }) 
         setFiles(mappedFiles)
       }
     } catch (err) {
-      console.error('Error loading folder directly:', err)
+      if (reqId === reqCounterRef.current) {
+        console.error('Error loading folder directly:', err)
+        setLoadError('שגיאה בטעינת תוכן התיקייה')
+        setFolders([])
+        setFiles([])
+      }
     } finally {
-      setIsLoading(false)
+      if (reqId === reqCounterRef.current) {
+        setIsLoading(false)
+      }
     }
   }, [])
 
@@ -160,10 +175,7 @@ export const CopyView: React.FC<CopyViewProps> = ({ onFolderPasswordRequired }) 
   const handleChooseDefaultDest = async () => {
     setDestChoiceOpen(false)
     const defaultLabel = appConfig?.destinationFolderName || 'שיעורים שהועתקו'
-    useKioskStore.setState({
-      currentCopyDestFolder: null,
-      currentCopyDestLabel: defaultLabel,
-    })
+    setCopyDestination(null, defaultLabel)
     if (hasSelection) {
       if (isCopying) {
         await appendCopy(undefined, defaultLabel)
@@ -176,10 +188,7 @@ export const CopyView: React.FC<CopyViewProps> = ({ onFolderPasswordRequired }) 
   const handleChooseCustomDest = async (customFolderPath: string, label?: string) => {
     setDestChoiceOpen(false)
     const effectiveLabel = label || customFolderPath.split(/[\\/]/).pop() || customFolderPath
-    useKioskStore.setState({
-      currentCopyDestFolder: customFolderPath,
-      currentCopyDestLabel: effectiveLabel,
-    })
+    setCopyDestination(customFolderPath, effectiveLabel)
     if (hasSelection) {
       if (isCopying) {
         await appendCopy(customFolderPath, effectiveLabel)
@@ -196,12 +205,12 @@ export const CopyView: React.FC<CopyViewProps> = ({ onFolderPasswordRequired }) 
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             onClick={() => {
               clearSelection()
               switchView('main')
             }}
-            className="flex items-center gap-1.5 text-slate-700 hover:text-slate-900 font-semibold text-xs sm:text-sm h-9 px-2 sm:px-3 rounded-xl shrink-0"
+            className="flex items-center gap-1.5 border border-slate-300 bg-white hover:bg-slate-50 hover:border-slate-400 active:bg-slate-100 text-slate-800 font-bold text-xs sm:text-sm h-9 px-3 rounded-xl shadow-2xs transition-all shrink-0 active:scale-95 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             <span className="hidden sm:inline">חזרה לתפריט ראשי</span>
@@ -255,6 +264,7 @@ export const CopyView: React.FC<CopyViewProps> = ({ onFolderPasswordRequired }) 
           files={files}
           selectedPaths={selectedPaths}
           isLoading={isLoading}
+          errorMessage={loadError}
           unlockedFolders={unlockedFolders}
           onNavigate={handleNavigate}
           onSelectionChange={handleSelectionChange}
@@ -340,7 +350,7 @@ export const CopyView: React.FC<CopyViewProps> = ({ onFolderPasswordRequired }) 
       {/* Destination Choice Modal */}
       <DestChoiceModal
         open={destChoiceOpen}
-        driveLetter={selectedDrive?.driveLetter || 'E:'}
+        driveLetter={selectedDrive?.driveLetter || connectedDrives[0]?.driveLetter || ''}
         connectedDrives={connectedDrives}
         onSelectDrive={setSelectedDrive}
         defaultFolderName={appConfig?.destinationFolderName || 'שיעורים שהועתקו'}
@@ -354,7 +364,7 @@ export const CopyView: React.FC<CopyViewProps> = ({ onFolderPasswordRequired }) 
       {/* USB Organizer Modal */}
       <UsbOrganizerModal
         open={usbOrganizerOpen}
-        driveLetter={selectedDrive?.driveLetter || 'E:'}
+        driveLetter={selectedDrive?.driveLetter || connectedDrives[0]?.driveLetter || ''}
         connectedDrives={connectedDrives}
         onSelectDrive={setSelectedDrive}
         defaultFolderName={appConfig?.destinationFolderName || 'שיעורים שהועתקו'}

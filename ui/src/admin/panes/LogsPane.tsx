@@ -178,7 +178,7 @@ export function LogsPane() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {logs.map((log) => (
+                  {(Array.isArray(logs) ? logs : []).map((log) => (
                     <TableRow key={log.id} className="hover:bg-muted/40 text-xs">
                       <TableCell className="font-mono text-muted-foreground whitespace-nowrap">
                         {formatDate(log.timestamp)}

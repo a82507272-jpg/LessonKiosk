@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { FileExplorer } from '../FileExplorer'
+import { sortFiles } from '../hebrewSort'
 import type { FolderNode, LessonFile } from '@/bridge/bridgeTypes'
 
 const mockFolders: FolderNode[] = [
@@ -132,10 +133,11 @@ describe('FileExplorer Component', () => {
     expect(updatedSet.has('שיעור א - הקדמה.mp3')).toBe(true)
   })
 
-  it('toggles select all items via header checkbox', () => {
+  it('toggles select all and deselect all via header button', () => {
     const handleSelectionChange = vi.fn()
 
-    render(
+    // 1. Initially nothing selected -> button displays 'בחר הכל'
+    const { rerender } = render(
       <FileExplorer
         currentPath=""
         folders={mockFolders}
@@ -146,12 +148,52 @@ describe('FileExplorer Component', () => {
       />
     )
 
-    const selectAll = screen.getByLabelText('בחר הכל')
-    fireEvent.click(selectAll)
+    const selectAllBtn = screen.getByTestId('select-all-checkbox')
+    expect(selectAllBtn).toHaveTextContent('בחר הכל')
+    fireEvent.click(selectAllBtn)
 
-    expect(handleSelectionChange).toHaveBeenCalled()
-    const updatedSet = handleSelectionChange.mock.calls[0][0] as Set<string>
-    expect(updatedSet.size).toBe(4) // 2 folders + 2 files
+    expect(handleSelectionChange).toHaveBeenCalledTimes(1)
+    const allSet = handleSelectionChange.mock.calls[0][0] as Set<string>
+    expect(allSet.size).toBe(4) // 2 folders + 2 files
+
+    // 2. Partial selection (1 item) -> button still displays 'בחר הכל'
+    rerender(
+      <FileExplorer
+        currentPath=""
+        folders={mockFolders}
+        files={mockFiles}
+        selectedPaths={new Set(['שיעור א - הקדמה.mp3'])}
+        onNavigate={vi.fn()}
+        onSelectionChange={handleSelectionChange}
+      />
+    )
+    expect(screen.getByTestId('select-all-checkbox')).toHaveTextContent('בחר הכל')
+
+    // 3. All items selected -> button displays 'בטל בחירה'
+    const fullSet = new Set([
+      'גמרא/בבא בתרא',
+      'מוסר/אורחות חיים',
+      'שיעור א - הקדמה.mp3',
+      'שיעור ב - פרק ראשון.mp3',
+    ])
+    rerender(
+      <FileExplorer
+        currentPath=""
+        folders={mockFolders}
+        files={mockFiles}
+        selectedPaths={fullSet}
+        onNavigate={vi.fn()}
+        onSelectionChange={handleSelectionChange}
+      />
+    )
+
+    const deselectBtn = screen.getByTestId('select-all-checkbox')
+    expect(deselectBtn).toHaveTextContent('בטל בחירה')
+    fireEvent.click(deselectBtn)
+
+    expect(handleSelectionChange).toHaveBeenCalledTimes(2)
+    const clearedSet = handleSelectionChange.mock.calls[1][0] as Set<string>
+    expect(clearedSet.size).toBe(0)
   })
 
   it('filters items by search input', () => {
@@ -273,5 +315,17 @@ describe('FileExplorer Component', () => {
     )
 
     expect(searchInput.value).toBe('')
+  })
+
+  it('correctly sorts files by duration mathematically rather than alphabetically', () => {
+    const filesWithDifferentDurations: LessonFile[] = [
+      { ...mockFiles[0], fileName: 'A', formattedDuration: '1:05:00' },
+      { ...mockFiles[0], fileName: 'B', formattedDuration: '5:30' },
+      { ...mockFiles[0], fileName: 'C', formattedDuration: '45:10' },
+    ]
+    const asc = sortFiles(filesWithDifferentDurations, 'duration', 'asc')
+    expect(asc.map((f) => f.fileName)).toEqual(['B', 'C', 'A'])
+    const desc = sortFiles(filesWithDifferentDurations, 'duration', 'desc')
+    expect(desc.map((f) => f.fileName)).toEqual(['A', 'C', 'B'])
   })
 })

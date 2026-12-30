@@ -129,4 +129,35 @@ describe('OnScreenKeyboard Component', () => {
 
     expect(screen.queryByTestId('on-screen-keyboard')).not.toBeInTheDocument()
   })
+
+  it('renders keys container with dir="ltr" to prevent RTL flipping', () => {
+    render(
+      <KeyboardProvider>
+        <TestApp />
+      </KeyboardProvider>
+    )
+
+    const input = screen.getByTestId('test-input') as HTMLInputElement
+    fireEvent.focus(input)
+
+    const keysContainer = screen.getByTestId('keyboard-keys-container')
+    expect(keysContainer).toHaveAttribute('dir', 'ltr')
+  })
+
+  it('types apostrophe in Hebrew layout', () => {
+    render(
+      <KeyboardProvider>
+        <TestApp />
+      </KeyboardProvider>
+    )
+
+    const input = screen.getByTestId('test-input') as HTMLInputElement
+    fireEvent.focus(input)
+
+    // Default layout is Hebrew, click the apostrophe key
+    const apostropheKey = screen.getByRole('button', { name: "'" })
+    fireEvent.click(apostropheKey)
+    expect(input.value).toBe("'")
+  })
 })
+

@@ -3,7 +3,7 @@
 ## תיאור המטרה (Goal Description)
 בנייה מחדש מלאה ומודרנית של ממשק המשתמש של מערכת **שמעתא** (LessonKiosk), בהתבסס על ארכיטקטורת React 19, TypeScript, Vite עם פלאגין SWC, וסגנון נקי, נגיש ומהיר המבוסס על Tailwind CSS ו-shadcn/ui (פלטת Slate מודרנית עם Royal Sapphire Blue).
 
-הממשק החדש מחליף את קוד ה-Vanilla JS ההיסטורי (שנשמר ב-`ui-legacy/`) תוך שימור מלא של כל הלוגיקה העסקית, תאימות הרמטית למעטפת ה-WPF / WebView2, תמיכה במסכי מגע (Touch-First), ומערכת עשירה של נתוני Mock לפיתוח מהיר בדפדפן.
+הממשק החדש מחליף את קוד ה-Vanilla JS ההיסטורי (שנמחק כעת במלואו) תוך שימור מלא של כל הלוגיקה העסקית, תאימות הרמטית למעטפת ה-WPF / WebView2, תמיכה במסכי מגע (Touch-First), ומערכת עשירה של נתוני Mock לפיתוח מהיר בדפדפן.
 
 ---
 
@@ -32,7 +32,7 @@
 | Build | ידני; אזהרת MSBuild אם `dist` חסר |
 | פונטים | אופליין מלא: Heebo דרך `@fontsource` (ללא Google Fonts), כי העמדה פועלת ב-NetFree |
 | תאריך עברי | `Intl.DateTimeFormat('he-u-ca-hebrew')` המובנה ב-WebView2, ללא אלגוריתם ידני |
-| נכסים | העתקת `crest.png`/`logo.svg`/`app.ico`/סמלי מוסדות מ-`ui-legacy/shared/assets` ל-`ui/public/assets` (`crest.png` כבד, ~2MB, יידחס) |
+| נכסים | העתקת `crest.png`/`logo.svg`/`app.ico`/סמלי מוסדות מתיקיית הנכסים ההיסטורית ל-`ui/public/assets` (`crest.png` כבד, ~2MB, יידחס) |
 | בדיקות | ראו "אסטרטגיית בדיקות" בהמשך |
 
 > [!NOTE]
@@ -267,7 +267,7 @@ flowchart TB
 
 ### אסטרטגיית בדיקות (UI Tests)
 - **גישה:** הטסטים הישנים (Playwright, סלקטורי `#id` של ה-DOM הישן) **לא** נשמרים כחוזה. React לא יחקה את ה-DOM הישן.
-- **בזמן הפיתוח:** `PlaywrightFixture` מצביע זמנית על `ui-legacy/` (נתיבי `../shared/` שם עדיין תקינים), עם `--allow-file-access-from-files`, כך שהסוויטה לא נשברת.
+- **בזמן הפיתוח:** `PlaywrightFixture` עודכן להצביע ישירות על `ui/` עם `--allow-file-access-from-files`.
 - **בסיום כל מסך:** בדיקות Vitest מקומיות לפי התנהגות משתמש (role/text, `data-testid` רק בהכרח).
 - **בסיום המעבר:** מחיקת `Ui/Kiosk` ו-`Ui/Admin` הישנים, וכתיבת מספר קטן של בדיקות זרימה (Playwright מול `vite preview`): חיבור USB → בחירה → העתקה; כניסת מנהל. ה-Mock של הטסטים ייגזר מאותו `browserMock.ts` כדי למנוע סטייה מה-API האמיתי.
 

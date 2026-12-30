@@ -128,7 +128,21 @@ public class SystemPolicyGuard : IDisposable
                 using var key = Registry.CurrentUser.OpenSubKey(fullSubKey, writable: true);
                 if (key != null)
                 {
-                    if (entry.ExistedBefore && entry.OriginalValue != null)
+                    bool isAdminRestrictionPolicy = entry.ValueName is "DisableTaskMgr" or "DisableLockWorkstation" or "DisableChangePassword";
+                    if (isAdminRestrictionPolicy)
+                    {
+                        // בעת יציאה לתחזוקה, תמיד מאפשרים כלי מערכת (מנהל משימות ונעילת תחנה)
+                        // גם אם האפליקציה קרסה בסבב קודם והערך שנקרא כ-Original היה 1
+                        try
+                        {
+                            key.DeleteValue(entry.ValueName, throwOnMissingValue: false);
+                        }
+                        catch
+                        {
+                            key.SetValue(entry.ValueName, 0, RegistryValueKind.DWord);
+                        }
+                    }
+                    else if (entry.ExistedBefore && entry.OriginalValue != null)
                     {
                         key.SetValue(entry.ValueName, entry.OriginalValue, entry.OriginalKind);
                     }

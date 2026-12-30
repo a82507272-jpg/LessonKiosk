@@ -52,7 +52,7 @@ export function DashboardPane() {
     }
   }
 
-  const recentRequests = pendingRequests.slice(0, 5)
+  const recentRequests = Array.isArray(pendingRequests) ? pendingRequests.slice(0, 5) : []
 
   return (
     <div className="space-y-6" dir="rtl">

@@ -9,13 +9,14 @@ namespace LessonKiosk.Core;
 public static class MaintenanceSignal
 {
     public const string SignalFileName = "maintenance_exit.signal";
+    internal static string? CustomDirectoryOverride { get; set; }
 
     /// <summary>
     /// מחזיר את הנתיב המלא לקובץ האיתות.
     /// </summary>
     public static string GetSignalFilePath()
     {
-        string logsDir = AppDataPaths.GetDefaultLogsDirectory();
+        string logsDir = CustomDirectoryOverride ?? AppDataPaths.GetDefaultLogsDirectory();
         return Path.Combine(logsDir, SignalFileName);
     }
 

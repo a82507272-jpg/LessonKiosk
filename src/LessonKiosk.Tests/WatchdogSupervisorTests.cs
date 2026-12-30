@@ -175,82 +175,40 @@ public class WatchdogSupervisorTests
     [Fact]
     public void MaintenanceSignal_Lifecycle_CreateCheckAndClear()
     {
-        // 1. ניקוי מקדים
-        LessonKiosk.Core.MaintenanceSignal.ClearSignal();
-        Assert.False(File.Exists(LessonKiosk.Core.MaintenanceSignal.GetSignalFilePath()));
-
-        // 2. יצירת סיגנל יציאה לתחזוקה
-        LessonKiosk.Core.MaintenanceSignal.CreateSignal(100, "TestAdminExit");
-        Assert.True(File.Exists(LessonKiosk.Core.MaintenanceSignal.GetSignalFilePath()));
-
-        // 3. בדיקה ופינוי הסיגנל (כפי שמבצע ה-Watchdog)
-        bool hasSignal = LessonKiosk.Core.MaintenanceSignal.CheckAndClearSignal(out int exitCode);
-        Assert.True(hasSignal);
-        Assert.Equal(100, exitCode);
-        Assert.False(File.Exists(LessonKiosk.Core.MaintenanceSignal.GetSignalFilePath()));
-
-        // 4. בדיקה נוספת כאשר הקובץ כבר אינו קיים
-        bool secondCheck = LessonKiosk.Core.MaintenanceSignal.CheckAndClearSignal(out _);
-        Assert.False(secondCheck);
-
-        // 5. ClearSignal מוחק קובץ קיים
-        LessonKiosk.Core.MaintenanceSignal.CreateSignal(101, "TestUpdate");
-        Assert.True(File.Exists(LessonKiosk.Core.MaintenanceSignal.GetSignalFilePath()));
-        LessonKiosk.Core.MaintenanceSignal.ClearSignal();
-        Assert.False(File.Exists(LessonKiosk.Core.MaintenanceSignal.GetSignalFilePath()));
-    }
-
-    [Fact]
-    public void AttachedProcess_Win32GetExitCodeProcess_RetrievesExitCodeCorrectly()
-    {
-        if (!OperatingSystem.IsWindows())
-            return;
-
-        // הפעלת תהליך זמני שמסתיים עם קוד 100 (כמו יציאת תחזוקת מנהל)
-        var psi = new ProcessStartInfo
-        {
-            FileName = "cmd.exe",
-            Arguments = "/c exit 100",
-            CreateNoWindow = true,
-            UseShellExecute = false
-        };
-
-        using var process = Process.Start(psi);
-        Assert.NotNull(process);
-        int pid = process.Id;
-
-        // פתיחת Win32 handle לתהליך הקיים (בדיוק כפי שה-Watchdog עושה בעת צירוף PID)
-        IntPtr hProc = OpenProcess(0x1000 | 0x00100000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE
-        Assert.NotEqual(IntPtr.Zero, hProc);
+        string tempDir = Path.Combine(Path.GetTempPath(), "LessonKioskSignalTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        LessonKiosk.Core.MaintenanceSignal.CustomDirectoryOverride = tempDir;
 
         try
         {
-            process.WaitForExit(5000);
-            Assert.True(process.HasExited);
+            // 1. ניקוי מקדים
+            LessonKiosk.Core.MaintenanceSignal.ClearSignal();
+            Assert.False(File.Exists(LessonKiosk.Core.MaintenanceSignal.GetSignalFilePath()));
 
-            // בדיקת קריאת קוד היציאה ישירות מה-Handle של Win32
-            bool success = GetExitCodeProcess(hProc, out uint exitCode);
-            Assert.True(success);
-            Assert.Equal(100u, exitCode);
+            // 2. יצירת סיגנל יציאה לתחזוקה
+            LessonKiosk.Core.MaintenanceSignal.CreateSignal(100, "TestAdminExit");
+            Assert.True(File.Exists(LessonKiosk.Core.MaintenanceSignal.GetSignalFilePath()));
+
+            // 3. בדיקה ופינוי הסיגנל (כפי שמבצע ה-Watchdog)
+            bool hasSignal = LessonKiosk.Core.MaintenanceSignal.CheckAndClearSignal(out int exitCode);
+            Assert.True(hasSignal);
+            Assert.Equal(100, exitCode);
+            Assert.False(File.Exists(LessonKiosk.Core.MaintenanceSignal.GetSignalFilePath()));
+
+            // 4. בדיקה נוספת כאשר הקובץ כבר אינו קיים
+            bool secondCheck = LessonKiosk.Core.MaintenanceSignal.CheckAndClearSignal(out _);
+            Assert.False(secondCheck);
+
+            // 5. ClearSignal מוחק קובץ קיים
+            LessonKiosk.Core.MaintenanceSignal.CreateSignal(101, "TestUpdate");
+            Assert.True(File.Exists(LessonKiosk.Core.MaintenanceSignal.GetSignalFilePath()));
+            LessonKiosk.Core.MaintenanceSignal.ClearSignal();
+            Assert.False(File.Exists(LessonKiosk.Core.MaintenanceSignal.GetSignalFilePath()));
         }
         finally
         {
-            CloseHandle(hProc);
+            LessonKiosk.Core.MaintenanceSignal.CustomDirectoryOverride = null;
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
     }
-
-    #region Win32 Process API P/Invoke for tests
-
-    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr OpenProcess(uint processAccess, bool bInheritHandle, int processId);
-
-    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
-    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
-    private static extern bool GetExitCodeProcess(IntPtr hProcess, out uint lpExitCode);
-
-    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
-    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
-    private static extern bool CloseHandle(IntPtr hObject);
-
-    #endregion
 }

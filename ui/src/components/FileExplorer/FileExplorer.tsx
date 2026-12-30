@@ -12,10 +12,12 @@ import {
   Home,
   CheckCheck,
   CornerUpLeft,
+  CheckSquare,
 } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
+import { cn } from '@/lib/utils'
 import { sortFolders, sortFiles, type SortField, type SortDirection } from './hebrewSort'
 import type { FolderNode, LessonFile } from '@/bridge/bridgeTypes'
 
@@ -31,6 +33,7 @@ export interface FileExplorerProps {
   onFolderPasswordRequired?: (folder: FolderNode) => Promise<boolean>
   onFileClick?: (file: LessonFile) => void
   showCheckboxes?: boolean
+  errorMessage?: string | null
   className?: string
 }
 
@@ -56,6 +59,7 @@ export function FileExplorer({
   onFolderPasswordRequired,
   onFileClick,
   showCheckboxes = true,
+  errorMessage = null,
   className = '',
 }: FileExplorerProps) {
   const [searchQuery, setSearchQuery] = React.useState<string>('')
@@ -164,7 +168,7 @@ export function FileExplorer({
   const totalSelectedBytes = React.useMemo(() => {
     let bytes = 0
     files.forEach((f) => {
-      if (selectedPaths.has(f.relativePath)) {
+      if (selectedPaths.has(f.relativePath) || (f.fullPath && selectedPaths.has(f.fullPath))) {
         bytes += f.sizeBytes || 0
       }
     })
@@ -212,7 +216,7 @@ export function FileExplorer({
             <button
               type="button"
               onClick={() => onNavigate('')}
-              className={`flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors shrink-0 ${
+              className={`flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg transition-all shrink-0 active:scale-95 cursor-pointer ${
                 breadcrumbs.length === 0
                   ? 'bg-primary text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
@@ -230,9 +234,9 @@ export function FileExplorer({
                   <button
                     type="button"
                     onClick={() => onNavigate(crumb.path)}
-                    className={`px-2.5 sm:px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors shrink-0 ${
+                    className={`px-2.5 sm:px-3 py-1.5 rounded-lg whitespace-nowrap transition-all shrink-0 active:scale-95 cursor-pointer ${
                       isLast
-                        ? 'bg-primary text-white shadow-sm'
+                        ? 'bg-primary text-white shadow-sm font-bold'
                         : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
                     }`}
                   >
@@ -273,15 +277,26 @@ export function FileExplorer({
         <table className="w-full text-right text-sm border-collapse table-fixed" data-testid="explorer-table">
           <thead className="sticky top-0 z-10 bg-slate-100/90 backdrop-blur border-b border-slate-200 text-slate-700 text-xs font-bold uppercase tracking-wider">
             <tr>
-              {/* Select All Checkbox */}
+              {/* Select All / Deselect All Button */}
               {showCheckboxes && (
-                <th className="w-10 sm:w-12 px-2 sm:px-3 py-3 text-center">
-                  <Checkbox
-                    checked={isAllSelected}
-                    onCheckedChange={handleToggleSelectAll}
-                    aria-label="בחר הכל"
+                <th className="w-28 sm:w-32 px-2 sm:px-3 py-2 text-center">
+                  <button
+                    type="button"
+                    onClick={handleToggleSelectAll}
+                    disabled={allVisiblePaths.length === 0}
+                    aria-label={isAllSelected ? 'בטל בחירה' : 'בחר הכל'}
                     data-testid="select-all-checkbox"
-                  />
+                    className={cn(
+                      'inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-bold transition-all shadow-2xs active:scale-95 cursor-pointer select-none',
+                      isAllSelected
+                        ? 'bg-primary text-primary-foreground border-primary shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50 hover:border-slate-400',
+                      allVisiblePaths.length === 0 && 'opacity-50 cursor-not-allowed'
+                    )}
+                  >
+                    <CheckSquare className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isAllSelected ? 'בטל בחירה' : 'בחר הכל'}</span>
+                  </button>
                 </th>
               )}
 
@@ -341,6 +356,12 @@ export function FileExplorer({
                   </div>
                 </td>
               </tr>
+            ) : errorMessage ? (
+              <tr>
+                <td colSpan={showCheckboxes ? 5 : 4} className="py-16 text-center text-rose-500 font-medium">
+                  <span>{errorMessage}</span>
+                </td>
+              </tr>
             ) : sortedFolders.length === 0 && sortedFiles.length === 0 ? (
               <tr>
                 <td colSpan={showCheckboxes ? 5 : 4} className="py-16 text-center text-slate-500">
@@ -355,7 +376,9 @@ export function FileExplorer({
               <>
                 {/* 1. Folders Rows */}
                 {sortedFolders.map((folder) => {
-                  const isSelected = selectedPaths.has(folder.relativePath)
+                  const isSelected =
+                    selectedPaths.has(folder.relativePath) ||
+                    (Boolean(folder.fullPath) && selectedPaths.has(folder.fullPath))
                   const normPath = folder.relativePath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
                   const isLocked = folder.isPasswordProtected && !unlockedFolders.has(normPath)
 
@@ -371,7 +394,7 @@ export function FileExplorer({
                       {/* Checkbox column */}
                       {showCheckboxes && (
                         <td
-                          className="w-10 sm:w-12 px-2 sm:px-3 py-2.5 sm:py-3 text-center"
+                          className="w-28 sm:w-32 px-2 sm:px-3 py-2.5 sm:py-3 text-center"
                           onClick={(e) => {
                             e.stopPropagation()
                           }}
@@ -417,7 +440,9 @@ export function FileExplorer({
 
                 {/* 2. Files Rows */}
                 {sortedFiles.map((file) => {
-                  const isSelected = selectedPaths.has(file.relativePath)
+                  const isSelected =
+                    selectedPaths.has(file.relativePath) ||
+                    (Boolean(file.fullPath) && selectedPaths.has(file.fullPath))
 
                   return (
                     <tr
@@ -437,7 +462,7 @@ export function FileExplorer({
                       {/* Checkbox column */}
                       {showCheckboxes && (
                         <td
-                          className="w-10 sm:w-12 px-2 sm:px-3 py-2.5 sm:py-3 text-center"
+                          className="w-28 sm:w-32 px-2 sm:px-3 py-2.5 sm:py-3 text-center"
                           onClick={(e) => {
                             e.stopPropagation()
                           }}

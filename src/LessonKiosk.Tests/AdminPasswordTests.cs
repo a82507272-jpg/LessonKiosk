@@ -82,4 +82,43 @@ public class AdminPasswordTests : IDisposable
         Assert.True(success);
         Assert.True(gate.IsInAdminMode);
     }
+
+    [Fact]
+    public async Task AdminPasswordService_CorruptedMainFile_RecoversFromBackupFile()
+    {
+        // Arrange: initialize service and set password (which also creates .bak on next save)
+        var service1 = new AdminPasswordService(_hashFile);
+        await service1.SetAdminPasswordAsync("Pass123!");
+        await service1.SetAdminPasswordAsync("Pass456!"); // This creates .bak with Pass123! or updates it
+
+        string bakFile = _hashFile + ".bak";
+        Assert.True(File.Exists(bakFile));
+
+        // Corrupt main file
+        await File.WriteAllTextAsync(_hashFile, "{ invalid json corrupt content !!! ");
+
+        // Act: create new service instance to trigger load
+        var service2 = new AdminPasswordService(_hashFile);
+        bool canLogin = await service2.VerifyAdminPasswordAsync("Pass123!");
+
+        // Assert: recovers from backup instead of failing
+        Assert.True(canLogin);
+    }
+
+    [Fact]
+    public async Task AdminPasswordService_BothFilesCorrupted_FallsBackToDefaultPassword()
+    {
+        // Arrange: write corrupted content to both main and bak files
+        string bakFile = _hashFile + ".bak";
+        await File.WriteAllTextAsync(_hashFile, "CORRUPTED_MAIN");
+        await File.WriteAllTextAsync(bakFile, "CORRUPTED_BAK");
+
+        // Act: load service
+        var service = new AdminPasswordService(_hashFile);
+        bool isDefault = await service.VerifyAdminPasswordAsync(AdminPasswordService.DefaultInitialPassword);
+
+        // Assert: falls back to default admin password
+        Assert.True(isDefault);
+        Assert.True(await service.IsDefaultPasswordInUseAsync());
+    }
 }

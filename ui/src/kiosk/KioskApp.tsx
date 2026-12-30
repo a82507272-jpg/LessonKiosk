@@ -46,6 +46,9 @@ export function KioskApp() {
   // Inactivity Timer (100s inactivity -> 20s warning -> reset session)
   const handleInactivityTimeout = React.useCallback(() => {
     resetSession()
+    setPinModalMode(null)
+    setPendingFolder(null)
+    setPinError(null)
     if (connectedDrives.length > 0) {
       switchView('main')
     } else {
@@ -61,7 +64,7 @@ export function KioskApp() {
   } = useInactivityTimer({
     timeoutMs: 100_000,
     countdownSeconds: 20,
-    isPaused: isCopying,
+    isPaused: isCopying || currentView === 'idle',
     onTimeout: handleInactivityTimeout,
   })
 
@@ -94,6 +97,39 @@ export function KioskApp() {
     bridge.on('adminSecretComboTriggered', handleAdminTrigger)
     return () => {
       bridge.off('adminSecretComboTriggered', handleAdminTrigger)
+    }
+  }, [handleAdminTrigger])
+
+  // Direct Browser-level shortcut key listener
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // 1. Emergency Exit: Ctrl + Alt + Shift + F12
+      if (e.ctrlKey && e.altKey && e.shiftKey && (e.key === 'F12' || e.code === 'F12')) {
+        e.preventDefault()
+        bridge.send('openEmergencyExit').catch(() => {})
+        return
+      }
+
+      // 2. Admin trigger: Ctrl + Alt + Shift + X or Ctrl + Shift + A
+      const isLegacyCombo = e.ctrlKey && e.altKey && e.shiftKey && (e.key === 'x' || e.key === 'X' || e.code === 'KeyX')
+      const isSimpleCombo = e.ctrlKey && e.shiftKey && !e.altKey && (e.key === 'a' || e.key === 'A' || e.code === 'KeyA')
+      if (isLegacyCombo || isSimpleCombo) {
+        e.preventDefault()
+        handleAdminTrigger()
+        return
+      }
+
+      // 3. Dev toggle internal drives: Ctrl + Shift + D
+      if (e.ctrlKey && e.shiftKey && !e.altKey && (e.key === 'd' || e.key === 'D' || e.code === 'KeyD')) {
+        e.preventDefault()
+        bridge.send('devToggleInternalDrives').catch(() => {})
+        return
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
     }
   }, [handleAdminTrigger])
 
@@ -154,7 +190,12 @@ export function KioskApp() {
             <IdleView onAdminTrigger={handleAdminTrigger} />
           )}
 
-          {currentView === 'main' && <MainView onRequestTrigger={handleRequestTrigger} />}
+          {currentView === 'main' && (
+            <MainView
+              onRequestTrigger={handleRequestTrigger}
+              onAdminTrigger={handleAdminTrigger}
+            />
+          )}
 
           {currentView === 'copy' && (
             <CopyView onFolderPasswordRequired={handleFolderPasswordRequired} />
@@ -194,7 +235,7 @@ export function KioskApp() {
 
         {/* Inactivity Warning Modal */}
         <InactivityWarningModal
-          open={showInactivityWarning}
+          open={showInactivityWarning && currentView !== 'idle'}
           remainingSeconds={inactivityRemaining}
           onContinue={() => {
             dismissInactivity()

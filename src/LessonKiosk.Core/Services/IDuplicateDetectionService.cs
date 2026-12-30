@@ -37,11 +37,6 @@ public class DuplicateCheckResult
     public bool HasSameSize { get; set; }
 
     /// <summary>
-    /// האם ה-Hash (SHA256) של שני הקבצים זהה (אותו תוכן מדויק).
-    /// </summary>
-    public bool HasSameContent { get; set; }
-
-    /// <summary>
     /// נתיב היעד המוצע במקרה של שמירה כעותק נוסף (KeepBoth).
     /// </summary>
     public string SuggestedAlternativePath { get; set; } = string.Empty;

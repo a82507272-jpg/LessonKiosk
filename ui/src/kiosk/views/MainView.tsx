@@ -19,9 +19,10 @@ import { formatDriveOptionLabel } from '@/lib/utils'
 
 export interface MainViewProps {
   onRequestTrigger?: () => void
+  onAdminTrigger?: () => void
 }
 
-export const MainView: React.FC<MainViewProps> = ({ onRequestTrigger }) => {
+export const MainView: React.FC<MainViewProps> = ({ onRequestTrigger, onAdminTrigger }) => {
   const {
     connectedDrives,
     selectedDrive,
@@ -30,6 +31,22 @@ export const MainView: React.FC<MainViewProps> = ({ onRequestTrigger }) => {
     appConfig,
     setSelectedItems,
   } = useKioskStore()
+
+  // Multi-tap detector on crest for admin entry (5 taps within 2.5 seconds)
+  const crestTapRef = React.useRef<{ count: number; lastTime: number }>({ count: 0, lastTime: 0 })
+  const handleCrestTap = React.useCallback(() => {
+    const now = Date.now()
+    if (now - crestTapRef.current.lastTime > 2500) {
+      crestTapRef.current = { count: 1, lastTime: now }
+    } else {
+      crestTapRef.current.count += 1
+      crestTapRef.current.lastTime = now
+      if (crestTapRef.current.count >= 5) {
+        crestTapRef.current = { count: 0, lastTime: 0 }
+        onAdminTrigger?.()
+      }
+    }
+  }, [onAdminTrigger])
 
   // Search State
   const [searchQuery, setSearchQuery] = React.useState<string>('')
@@ -93,8 +110,8 @@ export const MainView: React.FC<MainViewProps> = ({ onRequestTrigger }) => {
     const lastSlash = norm.lastIndexOf('/')
     const parentFolder = lastSlash >= 0 ? norm.substring(0, lastSlash) : ''
 
-    const paths = new Set<string>([file.fullPath])
-    const filesMap = new Map<string, LessonFile>([[file.fullPath, file]])
+    const paths = new Set<string>([file.fullPath, file.relativePath].filter(Boolean) as string[])
+    const filesMap = new Map<string, LessonFile>([[file.fullPath || file.relativePath, file]])
     setSelectedItems(paths, filesMap)
 
     switchView('copy', parentFolder)
@@ -105,14 +122,37 @@ export const MainView: React.FC<MainViewProps> = ({ onRequestTrigger }) => {
   const reqBtnText = appConfig?.requestButtonText || 'הגשת שיעור חדש מעמדתך'
 
   return (
-    <div id="view-main" className="flex-1 flex flex-col p-4 sm:p-8 bg-slate-50 select-none overflow-y-auto">
+    <div id="view-main" className="flex-1 flex flex-col p-4 sm:p-8 bg-slate-50 select-none overflow-y-auto relative">
+      {/* Hidden secret trigger areas in corners */}
+      {onAdminTrigger && (
+        <>
+          <button
+            type="button"
+            id="admin-secret-trigger-main-right"
+            onClick={onAdminTrigger}
+            onDoubleClick={onAdminTrigger}
+            className="opacity-0 absolute top-0 right-0 w-20 h-20 z-50 cursor-pointer"
+            aria-label="כניסת מנהל נסתרת"
+          />
+          <button
+            type="button"
+            id="admin-secret-trigger-main-left"
+            onClick={onAdminTrigger}
+            onDoubleClick={onAdminTrigger}
+            className="opacity-0 absolute top-0 left-0 w-20 h-20 z-50 cursor-pointer"
+            aria-label="כניסת מנהל נסתרת שמאל"
+          />
+        </>
+      )}
+
       {/* Top Header */}
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 sm:mb-6">
         <div className="flex items-center gap-3">
           <img
             src="/assets/crest.png"
             alt="שמעתא"
-            className="w-9 h-9 sm:w-10 sm:h-10 object-contain drop-shadow-xs"
+            onClick={handleCrestTap}
+            className="w-9 h-9 sm:w-10 sm:h-10 object-contain drop-shadow-xs cursor-pointer"
             onError={(e) => {
               e.currentTarget.style.display = 'none'
             }}

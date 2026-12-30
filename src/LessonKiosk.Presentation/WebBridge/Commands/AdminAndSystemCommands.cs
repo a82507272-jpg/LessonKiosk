@@ -138,14 +138,37 @@ public class UpdateConfigCommand : IWebCommand
 
     public async Task<object?> ExecuteAsync(JsonElement payload, CancellationToken cancellationToken = default)
     {
+        var existing = await _configService.GetConfigAsync(cancellationToken);
         var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-        var config = JsonSerializer.Deserialize<AppDesignConfig>(payload.GetRawText(), options);
-        if (config == null)
+
+        var currentObj = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(existing, options))?.AsObject();
+        var patchObj = System.Text.Json.Nodes.JsonNode.Parse(payload.GetRawText())?.AsObject();
+
+        if (currentObj == null || patchObj == null)
         {
             throw new ArgumentException("נתוני תצורה לא תקינים.");
         }
 
-        await _configService.UpdateConfigAsync(config, cancellationToken);
+        foreach (var property in patchObj)
+        {
+            var targetProp = currentObj.FirstOrDefault(p => string.Equals(p.Key, property.Key, StringComparison.OrdinalIgnoreCase)).Key;
+            if (targetProp != null)
+            {
+                currentObj[targetProp] = property.Value?.DeepClone();
+            }
+            else
+            {
+                currentObj[property.Key] = property.Value?.DeepClone();
+            }
+        }
+
+        var updatedConfig = currentObj.Deserialize<AppDesignConfig>(options);
+        if (updatedConfig == null)
+        {
+            throw new ArgumentException("נתוני תצורה לא תקינים.");
+        }
+
+        await _configService.UpdateConfigAsync(updatedConfig, cancellationToken);
         return new { success = true };
     }
 }
@@ -214,8 +237,15 @@ public class RequestMaintenanceExitCommand : IWebCommand
 
 public class GetSystemInfoCommand : IWebCommand
 {
+    private readonly bool _isDevMode;
+
     public string Action => "getSystemInfo";
     public bool RequiresAdmin => false;
+
+    public GetSystemInfoCommand(bool isDevMode = false)
+    {
+        _isDevMode = isDevMode;
+    }
 
     public Task<object?> ExecuteAsync(JsonElement payload, CancellationToken cancellationToken = default)
     {
@@ -224,7 +254,8 @@ public class GetSystemInfoCommand : IWebCommand
         {
             machineName = Environment.MachineName,
             osVersion,
-            appVersion = "2.0.0"
+            appVersion = "2.0.0",
+            isDevMode = _isDevMode
         });
     }
 
@@ -272,3 +303,22 @@ public class GetSystemInfoCommand : IWebCommand
         return System.Runtime.InteropServices.RuntimeInformation.OSDescription;
     }
 }
+
+public class OpenEmergencyExitCommand : IWebCommand
+{
+    public string Action => "openEmergencyExit";
+    public bool RequiresAdmin => false;
+    private readonly Action _openDialog;
+
+    public OpenEmergencyExitCommand(Action openDialog)
+    {
+        _openDialog = openDialog ?? throw new ArgumentNullException(nameof(openDialog));
+    }
+
+    public Task<object?> ExecuteAsync(JsonElement payload, CancellationToken cancellationToken = default)
+    {
+        _openDialog();
+        return Task.FromResult<object?>(new { success = true });
+    }
+}
+

@@ -197,6 +197,9 @@ public class LogService : ILogService
             .OrderByDescending(f => f)
             .ToList();
 
+        int targetCount = skip + limit;
+        bool stopReading = false;
+
         foreach (var file in logFiles)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -218,18 +221,32 @@ public class LogService : ILogService
                     if (category.HasValue && entry.Category != category.Value)
                         continue;
 
-                    if (from.HasValue && entry.Timestamp < from.Value)
-                        continue;
-
                     if (to.HasValue && entry.Timestamp > to.Value)
                         continue;
 
+                    // מאחר והשורות והקבצים מסודרים מהחדש לישן, רשומה שמוקדמת מ-from מעידה שכל הבאות ישנות עוד יותר
+                    if (from.HasValue && entry.Timestamp < from.Value)
+                    {
+                        stopReading = true;
+                        break;
+                    }
+
                     result.Add(entry);
+                    if (result.Count >= targetCount)
+                    {
+                        stopReading = true;
+                        break;
+                    }
                 }
                 catch
                 {
                     // התעלמות משורות פגומות
                 }
+            }
+
+            if (stopReading)
+            {
+                break;
             }
         }
 

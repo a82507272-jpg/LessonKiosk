@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Interop;
 using LessonKiosk.Core.Services;
@@ -11,13 +12,15 @@ namespace LessonKiosk.Presentation;
 /// חלון ה-WPF היחיד באפליקציה. פועל בפריסת Fullscreen ללא שוליים או תפריטים,
 /// מארח את ה-WebView2 ומעביר הודעות WM_DEVICECHANGE ל-UsbWatcherService.
 /// </summary>
-public partial class MainWindow : Window
+public partial class MainWindow : Window, IDisposable
 {
     private readonly WebViewHost _webViewHost;
     private readonly IUsbWatcherService _usbWatcher;
     private readonly AdminExitGate _adminExitGate;
     private readonly ILockdownProvider? _lockdownProvider;
-    private readonly IAdminPasswordService? _adminPasswordService;
+    private readonly IAdminPasswordService _adminPasswordService;
+    private EmergencyExitDialog? _currentEmergencyDialog;
+    private bool _disposed;
 
     public MainWindow(
         WebMessageRouter router,
@@ -35,8 +38,8 @@ public partial class MainWindow : Window
 
         _adminExitGate = adminExitGate ?? throw new ArgumentNullException(nameof(adminExitGate));
         _usbWatcher = usbWatcher ?? throw new ArgumentNullException(nameof(usbWatcher));
+        _adminPasswordService = adminPasswordService ?? throw new ArgumentNullException(nameof(adminPasswordService));
         _lockdownProvider = lockdownProvider;
-        _adminPasswordService = adminPasswordService;
 
         _webViewHost = new WebViewHost(
             WebViewControl,
@@ -47,7 +50,9 @@ public partial class MainWindow : Window
             uiRootPath,
             logService,
             folderTreeService,
-            pendingDirectory);
+            pendingDirectory,
+            onEmergencyExit: OpenEmergencyExitDialog,
+            onDevToggleDrives: ToggleInternalDrives);
 
         _adminExitGate.EmergencyExitTriggered += (_, _) => OpenEmergencyExitDialog();
 
@@ -66,28 +71,48 @@ public partial class MainWindow : Window
             return;
         }
 
+        // מנעול Re-entrancy: אם החלונית כבר פתוחה, מחזירים אותה לפוקוס ומונעים חלון כפול
+        if (_currentEmergencyDialog != null && _currentEmergencyDialog.IsLoaded)
+        {
+            try
+            {
+                _currentEmergencyDialog.Activate();
+                _currentEmergencyDialog.Focus();
+            }
+            catch { }
+            return;
+        }
+
+        Func<string, Task<bool>> verifier = pwd => _adminPasswordService.VerifyAdminPasswordAsync(pwd);
+
         try
         {
-            Func<string, Task<bool>> verifier = pwd =>
-                _adminPasswordService != null
-                    ? _adminPasswordService.VerifyAdminPasswordAsync(pwd)
-                    : Task.FromResult(pwd == "1234");
-
             var dialog = new EmergencyExitDialog(verifier, _lockdownProvider)
             {
                 Owner = this
+            };
+            _currentEmergencyDialog = dialog;
+            dialog.Closed += (_, _) =>
+            {
+                if (_currentEmergencyDialog == dialog)
+                {
+                    _currentEmergencyDialog = null;
+                }
             };
             dialog.ShowDialog();
         }
         catch
         {
             // במקרה של תקלה בפתיחה עם Owner, פותחים ללא Owner
-            Func<string, Task<bool>> verifier = pwd =>
-                _adminPasswordService != null
-                    ? _adminPasswordService.VerifyAdminPasswordAsync(pwd)
-                    : Task.FromResult(pwd == "1234");
-
             var dialog = new EmergencyExitDialog(verifier, _lockdownProvider);
+            _currentEmergencyDialog = dialog;
+            dialog.Closed += (_, _) =>
+            {
+                if (_currentEmergencyDialog == dialog)
+                {
+                    _currentEmergencyDialog = null;
+                }
+            };
             dialog.Show();
         }
     }
@@ -123,9 +148,13 @@ public partial class MainWindow : Window
             return;
         }
 
-        // 2. קיצור כניסה לממשק ניהול הרגיל: Ctrl + Alt + Shift + X
-        if (System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Alt | System.Windows.Input.ModifierKeys.Shift)
-            && e.Key == System.Windows.Input.Key.X)
+        // 2. קיצור כניסה לממשק ניהול הרגיל: Ctrl + Alt + Shift + X או Ctrl + Shift + A
+        bool isClassicAdmin = System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Alt | System.Windows.Input.ModifierKeys.Shift)
+            && e.Key == System.Windows.Input.Key.X;
+        bool isEasyAdmin = (System.Windows.Input.Keyboard.Modifiers == (System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift))
+            && e.Key == System.Windows.Input.Key.A;
+
+        if (isClassicAdmin || isEasyAdmin)
         {
             _webViewHost.PostEventToWeb("adminSecretComboTriggered");
             e.Handled = true;
@@ -165,13 +194,38 @@ public partial class MainWindow : Window
     {
         base.OnDeactivated(e);
 
-        // במצב פרודקשן/נעילה: החזרת פוקוס ו-Topmost באופן מיידי אם חלון אחר מנסה לקחת פוקוס
+        // במצב פרודקשן/נעילה: החזרת פוקוס ו-Topmost באופן מיידי אם חלון חיצוני מנסה לקחת פוקוס
         if (!IsDevMode)
         {
+            // אם דיאלוג חירום פתוח או קיים חלון בן גלוי, אין לגנוב את הפוקוס
+            if (_currentEmergencyDialog != null && _currentEmergencyDialog.IsLoaded)
+            {
+                return;
+            }
+
+            try
+            {
+                if (OwnedWindows.OfType<Window>().Any(w => w.IsVisible))
+                {
+                    return;
+                }
+            }
+            catch { }
+
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 try
                 {
+                    if (_currentEmergencyDialog != null && _currentEmergencyDialog.IsLoaded)
+                    {
+                        return;
+                    }
+
+                    if (OwnedWindows.OfType<Window>().Any(w => w.IsVisible))
+                    {
+                        return;
+                    }
+
                     if (!Topmost)
                     {
                         Topmost = true;
@@ -304,15 +358,34 @@ public partial class MainWindow : Window
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
 
-    protected override void OnClosed(EventArgs e)
+    public void Dispose()
     {
-        if (_deviceNotifyHandle != IntPtr.Zero)
+        Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+
+    protected virtual void Dispose(bool disposing)
+    {
+        if (_disposed)
+            return;
+
+        if (disposing)
         {
-            UnregisterDeviceNotification(_deviceNotifyHandle);
-            _deviceNotifyHandle = IntPtr.Zero;
+            if (_deviceNotifyHandle != IntPtr.Zero)
+            {
+                UnregisterDeviceNotification(_deviceNotifyHandle);
+                _deviceNotifyHandle = IntPtr.Zero;
+            }
+
+            _webViewHost?.Dispose();
         }
 
-        _webViewHost?.Dispose();
+        _disposed = true;
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        Dispose();
         base.OnClosed(e);
     }
 }

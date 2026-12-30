@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { bridge } from '@/bridge/WebBridgeClient'
 import {
   LayoutDashboard,
   FolderTree,
@@ -62,6 +63,30 @@ export function AdminApp() {
     const cleanup = init()
     return cleanup
   }, [init])
+
+  // Direct Browser-level shortcut key listener for emergency exit and dev toggle
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // 1. Emergency Exit: Ctrl + Alt + Shift + F12
+      if (e.ctrlKey && e.altKey && e.shiftKey && (e.key === 'F12' || e.code === 'F12')) {
+        e.preventDefault()
+        bridge.send('openEmergencyExit').catch(() => {})
+        return
+      }
+
+      // 2. Dev toggle internal drives: Ctrl + Shift + D
+      if (e.ctrlKey && e.shiftKey && !e.altKey && (e.key === 'd' || e.key === 'D' || e.code === 'KeyD')) {
+        e.preventDefault()
+        bridge.send('devToggleInternalDrives').catch(() => {})
+        return
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [])
 
   // Maintenance Exit Confirmation State
   const [confirmMaintenance, setConfirmMaintenance] = React.useState<boolean>(false)

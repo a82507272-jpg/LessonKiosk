@@ -24,8 +24,11 @@ public class FileCopyService : IFileCopyService
     private readonly ILessonsPathProvider _pathProvider;
     private string _lessonsRootDirectory => _pathProvider.CurrentLessonsRoot;
 
+    private const int MaxCompletedJobsToRetain = 10;
     private readonly ConcurrentDictionary<string, CopyJob> _jobs = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _cancellationSources = new(StringComparer.OrdinalIgnoreCase);
+
+    internal int TrackedJobsCount => _jobs.Count;
 
     public event EventHandler<CopyProgress>? ProgressChanged;
     public event EventHandler<CopyJob>? JobCompleted;
@@ -299,9 +302,10 @@ public class FileCopyService : IFileCopyService
 
         // אכיפת Invariant: בדיקת הרשאת סיסמה
         string relDir = GetRelativeDirectory(fullSourceDir);
+        AppDesignConfig? cfg = null;
         if (_configService != null)
         {
-            var cfg = await _configService.GetConfigAsync();
+            cfg = await _configService.GetConfigAsync();
             if (cfg.BlockProtectedFoldersAccess && await _passwordService.IsFolderProtectedAsync(relDir))
             {
                 throw new UnauthorizedFolderAccessException(relDir);
@@ -312,10 +316,27 @@ public class FileCopyService : IFileCopyService
         var dirInfo = new DirectoryInfo(fullSourceDir);
         var filesToCopy = new List<(string SourcePath, string RelativeDestinationPath)>();
 
-        foreach (var file in dirInfo.EnumerateFiles("*", SearchOption.AllDirectories))
+        foreach (var file in EnumerateFilesSafe(dirInfo))
         {
             if (file.Attributes.HasFlag(FileAttributes.Hidden) || file.Name.StartsWith('.'))
                 continue;
+
+            string fileRelDir = GetRelativeDirectory(file.FullName);
+            if (!string.Equals(fileRelDir, relDir, StringComparison.OrdinalIgnoreCase))
+            {
+                if (await _passwordService.IsFolderProtectedAsync(fileRelDir))
+                {
+                    if (cfg != null && cfg.BlockProtectedFoldersAccess)
+                    {
+                        continue;
+                    }
+                    bool authorized = await _passwordService.VerifyPasswordAsync(fileRelDir, folderPassword);
+                    if (!authorized)
+                    {
+                        continue;
+                    }
+                }
+            }
 
             string relativeFromSource = Path.GetRelativePath(fullSourceDir, file.FullName);
             string relDest = string.IsNullOrEmpty(relativeTargetRoot)
@@ -325,7 +346,60 @@ public class FileCopyService : IFileCopyService
             filesToCopy.Add((file.FullName, relDest));
         }
 
+        if (filesToCopy.Count == 0)
+        {
+            throw new InvalidOperationException("לא נמצאו קבצים מורשים להעתקה");
+        }
+
         return await StartCopyJobAsync(targetDrive, filesToCopy, folderPassword, duplicateAction, progress);
+    }
+
+    private static IEnumerable<FileInfo> EnumerateFilesSafe(DirectoryInfo rootDir)
+    {
+        var stack = new Stack<DirectoryInfo>();
+        stack.Push(rootDir);
+
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            IEnumerable<FileInfo>? files = null;
+            try
+            {
+                files = current.EnumerateFiles();
+            }
+            catch (UnauthorizedAccessException) { }
+            catch (DirectoryNotFoundException) { }
+
+            if (files != null)
+            {
+                foreach (var f in files)
+                {
+                    yield return f;
+                }
+            }
+
+            IEnumerable<DirectoryInfo>? subDirs = null;
+            try
+            {
+                subDirs = current.EnumerateDirectories();
+            }
+            catch (UnauthorizedAccessException) { }
+            catch (DirectoryNotFoundException) { }
+
+            if (subDirs != null)
+            {
+                foreach (var d in subDirs)
+                {
+                    if (d.Attributes.HasFlag(FileAttributes.ReparsePoint) ||
+                        d.Attributes.HasFlag(FileAttributes.Hidden) ||
+                        d.Name.StartsWith('.'))
+                    {
+                        continue;
+                    }
+                    stack.Push(d);
+                }
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -590,9 +664,18 @@ public class FileCopyService : IFileCopyService
 
                 if (cancellationToken.IsCancellationRequested)
                 {
-                    item.Status = CopyFileStatus.Failed;
-                    item.ErrorMessage = "העבודה בוטלה ע\"י המשתמש.";
-                    continue;
+                    lock (job.SyncRoot)
+                    {
+                        for (int k = i; k < job.Items.Count; k++)
+                        {
+                            if (job.Items[k].Status == CopyFileStatus.Pending)
+                            {
+                                job.Items[k].Status = CopyFileStatus.Failed;
+                                job.Items[k].ErrorMessage = "העבודה בוטלה ע\"י המשתמש.";
+                            }
+                        }
+                    }
+                    break;
                 }
 
                 item.Status = CopyFileStatus.Copying;
@@ -601,7 +684,7 @@ public class FileCopyService : IFileCopyService
                 string tempPartialPath = Path.Combine(tempJobDir, $"{Path.GetFileName(item.SourcePath)}.partial");
 
                 // רכישת נעילת קובץ היעד (IDestinationLockRegistry)
-                using var fileLock = await _lockRegistry.AcquireLockAsync(item.DestinationPath, cancellationToken);
+                IDisposable fileLock = await _lockRegistry.AcquireLockAsync(item.DestinationPath, cancellationToken);
 
                 try
                 {
@@ -620,7 +703,20 @@ public class FileCopyService : IFileCopyService
                         }
                         else if (duplicateAction == DuplicateAction.KeepBoth)
                         {
-                            finalDestination = dupResult.SuggestedAlternativePath;
+                            // שחרור נעילה על קובץ היעד המקורי ורכישת נעילה בלעדית על השם החלופי החדש
+                            fileLock.Dispose();
+
+                            while (true)
+                            {
+                                finalDestination = _duplicateService.GenerateUniqueFilePath(item.DestinationPath);
+                                fileLock = await _lockRegistry.AcquireLockAsync(finalDestination, cancellationToken);
+                                if (!File.Exists(finalDestination))
+                                {
+                                    break;
+                                }
+                                fileLock.Dispose();
+                            }
+
                             item.DestinationPath = finalDestination;
                         }
                     }
@@ -725,8 +821,10 @@ public class FileCopyService : IFileCopyService
                 }
                 finally
                 {
+                    fileLock.Dispose();
+
                     // עדכון ספר ההחזקות: הפחתת שטח הקבצים שכבר הושלמו או נכשלו
-                    long remainingBytesToCopy = job.GetItemsSnapshot().Where(it => it.Status == CopyFileStatus.Pending).Sum(it => it.SizeBytes);
+                    long remainingBytesToCopy = job.GetRemainingPendingBytes();
                     _freeSpaceCalculator.UpdateReservedSpace(job.TargetDrive, job.Id, remainingBytesToCopy);
                 }
 
@@ -770,13 +868,37 @@ public class FileCopyService : IFileCopyService
                 }
             });
 
-            NotifyProgress(job, job.Items.LastOrDefault(), job.TotalFiles, 0, "העבודה הסתיימה", progress);
+            CopyFileItem? lastItem;
+            lock (job.SyncRoot)
+            {
+                lastItem = job.Items.LastOrDefault();
+            }
+            NotifyProgress(job, lastItem, job.TotalFiles, 0, "העבודה הסתיימה", progress);
 
             try
             {
                 JobCompleted?.Invoke(this, job);
             }
             catch { }
+
+            TrimCompletedJobs();
+        }
+    }
+
+    private void TrimCompletedJobs()
+    {
+        var completedJobs = _jobs.Values
+            .Where(j => !j.IsActive && j.CompletedAt != null)
+            .OrderByDescending(j => j.CompletedAt)
+            .ToList();
+
+        if (completedJobs.Count > MaxCompletedJobsToRetain)
+        {
+            var toRemove = completedJobs.Skip(MaxCompletedJobsToRetain);
+            foreach (var job in toRemove)
+            {
+                _jobs.TryRemove(job.Id, out _);
+            }
         }
     }
 
@@ -1015,7 +1137,15 @@ public class FileCopyService : IFileCopyService
             Directory.CreateDirectory(destDir);
         }
 
-        string tempPartialPath = destinationFilePath + ".partial";
+        string destDrive = Path.GetPathRoot(Path.GetFullPath(destinationFilePath)) ?? string.Empty;
+        bool reserved = _freeSpaceCalculator.TryReserveSpace(destDrive, jobId, fileSize);
+        if (!reserved)
+        {
+            throw new InvalidOperationException($"אין מספיק שטח פנוי זמין בכונן {destDrive} עבור העלאת הקובץ (נדרשים {fileSize} בתים).");
+        }
+
+        string tempJobDir = Path.Combine(destDrive, ".tmp", jobId);
+        string tempPartialPath = Path.Combine(tempJobDir, $"{Path.GetFileName(destinationFilePath)}.partial");
 
         var stopwatch = Stopwatch.StartNew();
         var speedTracker = new RollingSpeedTracker(windowSeconds: 3.5);
@@ -1048,12 +1178,24 @@ public class FileCopyService : IFileCopyService
             catch { }
         }
 
-        ReportProgress(0, 0, CopyJobStatus.Running, "מתחיל העלאה...");
-
         byte[] buffer = new byte[BufferSizeBytes];
 
         try
         {
+            using var fileLock = await _lockRegistry.AcquireLockAsync(destinationFilePath, cts.Token);
+
+            try
+            {
+                Directory.CreateDirectory(tempJobDir);
+            }
+            catch
+            {
+                tempJobDir = Path.Combine(destDir ?? Path.GetTempPath(), ".tmp", jobId);
+                Directory.CreateDirectory(tempJobDir);
+                tempPartialPath = Path.Combine(tempJobDir, $"{Path.GetFileName(destinationFilePath)}.partial");
+            }
+
+            ReportProgress(0, 0, CopyJobStatus.Running, "מתחיל העלאה...");
             await using (var sourceStream = new FileStream(sourceFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSizeBytes, true))
             await using (var tempStream = new FileStream(tempPartialPath, FileMode.Create, FileAccess.Write, FileShare.None, BufferSizeBytes, true))
             {
@@ -1091,7 +1233,15 @@ public class FileCopyService : IFileCopyService
             {
                 File.Delete(destinationFilePath);
             }
-            File.Move(tempPartialPath, destinationFilePath, overwrite: true);
+            try
+            {
+                File.Move(tempPartialPath, destinationFilePath, overwrite: true);
+            }
+            catch (IOException)
+            {
+                File.Copy(tempPartialPath, destinationFilePath, overwrite: true);
+                File.Delete(tempPartialPath);
+            }
 
             ReportProgress(fileSize, 0, CopyJobStatus.Completed, "ההעלאה הושלמה בהצלחה");
         }
@@ -1109,6 +1259,17 @@ public class FileCopyService : IFileCopyService
         }
         finally
         {
+            _freeSpaceCalculator.ReleaseSpace(destDrive, jobId);
+            await _recoveryService.CleanJobTempFolderAsync(destDrive, jobId, CancellationToken.None);
+            try
+            {
+                if (Directory.Exists(tempJobDir))
+                {
+                    Directory.Delete(tempJobDir, recursive: true);
+                }
+            }
+            catch { }
+
             _cancellationSources.TryRemove(jobId, out _);
         }
     }

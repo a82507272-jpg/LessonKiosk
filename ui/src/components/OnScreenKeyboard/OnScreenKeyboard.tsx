@@ -3,7 +3,7 @@ import { useOnScreenKeyboard } from './KeyboardContext'
 
 const LAYOUTS = {
   he: [
-    ['ק', 'ר', 'א', 'ט', 'ו', 'ן', 'ם', 'פ', 'backspace'],
+    ['\'', 'ק', 'ר', 'א', 'ט', 'ו', 'ן', 'ם', 'פ', 'backspace'],
     ['ש', 'ד', 'ג', 'כ', 'ע', 'י', 'ח', 'ל', 'ך', 'ף'],
     ['ז', 'ס', 'ב', 'ה', 'נ', 'מ', 'צ', 'ת', 'ץ', 'enter'],
     ['space'],
@@ -99,6 +99,8 @@ export function OnScreenKeyboard() {
 
       {/* Keys container */}
       <div
+        dir="ltr"
+        data-testid="keyboard-keys-container"
         className={`w-full flex flex-col gap-2 items-center ${
           currentLayout === 'numeric' ? 'max-w-xs' : 'max-w-4xl'
         }`}

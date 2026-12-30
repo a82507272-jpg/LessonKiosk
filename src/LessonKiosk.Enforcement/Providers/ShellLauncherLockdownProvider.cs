@@ -100,7 +100,17 @@ public class ShellLauncherLockdownProvider : ILockdownProvider
         {
             // בדיקה האם explorer.exe רץ בתהליכי המערכת של המשתמש הנוכחי
             var explorerProcesses = Process.GetProcessesByName("explorer");
-            return explorerProcesses.Length == 0;
+            try
+            {
+                return explorerProcesses.Length == 0;
+            }
+            finally
+            {
+                foreach (var p in explorerProcesses)
+                {
+                    p.Dispose();
+                }
+            }
         }
         catch
         {

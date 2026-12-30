@@ -4,6 +4,10 @@ using LessonKiosk.Core.Services;
 
 namespace LessonKiosk.Tests;
 
+[CollectionDefinition("NonParallelCultureCollection", DisableParallelization = true)]
+public class NonParallelCultureCollectionDefinition { }
+
+[Collection("NonParallelCultureCollection")]
 public class RequestQueueAndLogTests : IDisposable
 {
     private readonly string _testRoot;
@@ -217,13 +221,21 @@ public class RequestQueueAndLogTests : IDisposable
     public async Task LogService_UnderHebrewCalendar_WritesLogsWithoutCrashing_AndProducesValidFilenames()
     {
         // שמירת התרבות המקורית
-        var originalCulture = System.Threading.Thread.CurrentThread.CurrentCulture;
+        var originalCulture = System.Globalization.CultureInfo.CurrentCulture;
+        var originalUiCulture = System.Globalization.CultureInfo.CurrentUICulture;
+        var originalDefaultCulture = System.Globalization.CultureInfo.DefaultThreadCurrentCulture;
+        var originalDefaultUiCulture = System.Globalization.CultureInfo.DefaultThreadCurrentUICulture;
+
         try
         {
             // הדמיית Windows שמוגדר עם לוח שנה עברי
             var hebrewCulture = (System.Globalization.CultureInfo)System.Globalization.CultureInfo.GetCultureInfo("he-IL").Clone();
             hebrewCulture.DateTimeFormat.Calendar = new System.Globalization.HebrewCalendar();
-            System.Threading.Thread.CurrentThread.CurrentCulture = hebrewCulture;
+
+            System.Globalization.CultureInfo.CurrentCulture = hebrewCulture;
+            System.Globalization.CultureInfo.CurrentUICulture = hebrewCulture;
+            System.Globalization.CultureInfo.DefaultThreadCurrentCulture = hebrewCulture;
+            System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = hebrewCulture;
 
             var logService = new LogService(_logsDir);
 
@@ -250,7 +262,10 @@ public class RequestQueueAndLogTests : IDisposable
         }
         finally
         {
-            System.Threading.Thread.CurrentThread.CurrentCulture = originalCulture;
+            System.Globalization.CultureInfo.CurrentCulture = originalCulture;
+            System.Globalization.CultureInfo.CurrentUICulture = originalUiCulture;
+            System.Globalization.CultureInfo.DefaultThreadCurrentCulture = originalDefaultCulture;
+            System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = originalDefaultUiCulture;
         }
     }
 
@@ -290,5 +305,136 @@ public class RequestQueueAndLogTests : IDisposable
         Assert.True(File.Exists(request.PendingFilePath));
         Assert.NotEmpty(progressUpdates);
         Assert.All(progressUpdates, p => Assert.Equal("upload", p.CopyMode));
+    }
+
+    [Fact]
+    public async Task SubmitRequest_WhenCancelledDuringCopy_DeletesOrphanedPendingFile()
+    {
+        // Arrange
+        var logService = new LogService(_logsDir);
+        var passwordService = new FolderPasswordService(Path.Combine(_configDir, "pwd.json"), _lessonsDir);
+        var queueService = new RequestQueueService(logService, passwordService, pendingDirectory: _pendingDir, lessonsRootDirectory: _lessonsDir);
+
+        string sampleAudio = Path.Combine(_testRoot, "cancelled_rec.mp3");
+        await File.WriteAllBytesAsync(sampleAudio, new byte[1024 * 1024]); // 1MB
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel(); // Pre-cancelled to trigger cancellation during copy
+
+        // Act & Assert
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            await queueService.SubmitRequestAsync(sampleAudio, "דני", cancellationToken: cts.Token);
+        });
+
+        // Verify that no orphaned files exist in pending directory
+        var filesInPending = Directory.GetFiles(_pendingDir);
+        Assert.Empty(filesInPending);
+    }
+
+    [Fact]
+    public async Task ApproveRequest_WhenFileAlreadyMovedInPriorAttempt_CompletesApprovalWithoutError()
+    {
+        // Arrange
+        var logService = new LogService(_logsDir);
+        var passwordService = new FolderPasswordService(Path.Combine(_configDir, "pwd.json"), _lessonsDir);
+        var queueService = new RequestQueueService(logService, passwordService, pendingDirectory: _pendingDir, lessonsRootDirectory: _lessonsDir);
+
+        string sampleAudio = Path.Combine(_testRoot, "idempotent_test.mp3");
+        await File.WriteAllBytesAsync(sampleAudio, [1, 2, 3, 4]);
+
+        var request = await queueService.SubmitRequestAsync(sampleAudio, "שמעון", lessonName: "שיעור עיון");
+        Assert.True(File.Exists(request.PendingFilePath));
+
+        // Simulate prior interrupted run: file was moved to lessons dir, but metadata was not updated
+        string expectedTargetDir = _lessonsDir;
+        string expectedDestFile = Path.Combine(expectedTargetDir, "שיעור עיון.mp3");
+        File.Move(request.PendingFilePath, expectedDestFile);
+        Assert.False(File.Exists(request.PendingFilePath));
+        Assert.True(File.Exists(expectedDestFile));
+
+        // Act: Approve should succeed because it detects expectedDestFile already exists
+        var approved = await queueService.ApproveRequestAsync(request.Id);
+
+        // Assert
+        Assert.NotNull(approved);
+        Assert.Equal(RequestStatus.Approved, approved.Status);
+        Assert.Equal(expectedDestFile, approved.FinalTargetPath);
+        Assert.True(File.Exists(expectedDestFile));
+    }
+
+    [Fact]
+    public async Task RequestQueue_SaveAndLoadMetadata_CreatesBakAndRecoversFromCorruptedFile()
+    {
+        // Arrange
+        var logService = new LogService(_logsDir);
+        var passwordService = new FolderPasswordService(Path.Combine(_configDir, "pwd.json"), _lessonsDir);
+        var queueService = new RequestQueueService(logService, passwordService, pendingDirectory: _pendingDir, lessonsRootDirectory: _lessonsDir);
+
+        string sampleAudio = Path.Combine(_testRoot, "corrupt_test.mp3");
+        await File.WriteAllBytesAsync(sampleAudio, [1, 2, 3]);
+
+        var req1 = await queueService.SubmitRequestAsync(sampleAudio, "ראובן", lessonName: "שיעור 1");
+        var req2 = await queueService.SubmitRequestAsync(sampleAudio, "שמעון", lessonName: "שיעור 2");
+
+        string metadataPath = Path.Combine(_pendingDir, "requests.json");
+        string bakPath = Path.Combine(_pendingDir, "requests.json.bak");
+
+        // Verify .bak exists after multiple saves
+        Assert.True(File.Exists(metadataPath));
+        Assert.True(File.Exists(bakPath));
+
+        // Corrupt primary requests.json
+        await File.WriteAllTextAsync(metadataPath, "{ corrupt json ... [");
+
+        // Act: Create new service instance to reload
+        var reloadedService = new RequestQueueService(logService, passwordService, pendingDirectory: _pendingDir, lessonsRootDirectory: _lessonsDir);
+        var pendingList = await reloadedService.GetPendingRequestsAsync();
+
+        // Assert: Successfully restored from .bak
+        Assert.NotEmpty(pendingList);
+        Assert.Contains(pendingList, r => r.LessonName == "שיעור 1");
+    }
+
+    [Fact]
+    public async Task GetLogsAsync_LimitsReadingAndExitsEarly_WhenTargetCountOrFromReached()
+    {
+        // Arrange
+        var logService = new LogService(_logsDir);
+        DateTimeOffset baseTime = new DateTimeOffset(2026, 10, 27, 10, 0, 0, TimeSpan.Zero);
+
+        string logFile = Path.Combine(_logsDir, "events_2026-10-27.jsonl");
+        var lines = new List<string>();
+
+        // Write 10 log entries
+        for (int i = 0; i < 10; i++)
+        {
+            var entry = new LogEntry
+            {
+                Category = LogCategory.Admin,
+                Action = $"Action_{i:D2}",
+                Timestamp = baseTime.AddMinutes(i)
+            };
+            lines.Add(System.Text.Json.JsonSerializer.Serialize(entry));
+        }
+        await File.WriteAllLinesAsync(logFile, lines);
+
+        // Act: Fetch only 3 newest entries
+        var logs = await logService.GetLogsAsync(category: LogCategory.Admin, limit: 3, skip: 0);
+
+        // Assert: Should have exactly 3 entries, newest first (Action_09, Action_08, Action_07)
+        Assert.Equal(3, logs.Count);
+        Assert.Equal("Action_09", logs[0].Action);
+        Assert.Equal("Action_08", logs[1].Action);
+        Assert.Equal("Action_07", logs[2].Action);
+
+        // Act 2: Fetch with 'from' boundary
+        var logsFrom = await logService.GetLogsAsync(
+            category: LogCategory.Admin,
+            from: baseTime.AddMinutes(7),
+            limit: 10);
+
+        Assert.Equal(3, logsFrom.Count); // Action_07, 08, 09
+        Assert.All(logsFrom, l => Assert.True(l.Timestamp >= baseTime.AddMinutes(7)));
     }
 }

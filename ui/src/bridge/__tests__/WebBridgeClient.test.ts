@@ -150,4 +150,97 @@ describe('WebBridgeClient', () => {
     expect(onUsbConnected).toHaveBeenCalledTimes(1)
     client.destroy()
   })
+
+  it('safely ignores non-JSON string messages without throwing SyntaxError', () => {
+    const listeners: Array<(e: any) => void> = []
+
+    ;(window as any).chrome = {
+      webview: {
+        postMessage: vi.fn(),
+        addEventListener: (_type: string, fn: (e: any) => void) => {
+          listeners.push(fn)
+        },
+        removeEventListener: vi.fn(),
+      },
+    }
+
+    const client = new WebBridgeClient()
+    expect(() => {
+      listeners.forEach((fn) => fn({ data: 'invalid-json-{not:closed' }))
+    }).not.toThrow()
+
+    client.destroy()
+  })
+
+  it('rejects mock usage in production when chrome.webview is missing', async () => {
+    delete (window as any).chrome
+    const originalProd = import.meta.env.PROD
+    ;(import.meta.env as any).PROD = true
+
+    try {
+      const client = new WebBridgeClient()
+      await expect(client.send('getSystemInfo')).rejects.toThrow(
+        'WebView2 host is not available',
+      )
+    } finally {
+      ;(import.meta.env as any).PROD = originalProd
+    }
+  })
+
+  it('handles synchronous postMessage errors and cleans up pending request and timer', async () => {
+    ;(window as any).chrome = {
+      webview: {
+        postMessage: vi.fn(() => {
+          throw new Error('IPC disconnected')
+        }),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    }
+
+    const client = new WebBridgeClient()
+    await expect(client.send('getConnectedDrives')).rejects.toThrow(BridgeError)
+    await expect(client.send('getConnectedDrives')).rejects.toThrow('IPC disconnected')
+
+    client.destroy()
+  })
+
+  it('assigns 180s timeout to pickFolder and pickAnnouncementFile without timing out at 30s', async () => {
+    vi.useFakeTimers()
+    try {
+      const postMessage = vi.fn()
+      ;(window as any).chrome = {
+        webview: {
+          postMessage,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        },
+      }
+
+      const client = new WebBridgeClient()
+      const folderPromise = client.send('pickFolder')
+      const announcementPromise = client.send('pickAnnouncementFile')
+
+      // Fast forward 35 seconds (past the normal 30s timeout)
+      vi.advanceTimersByTime(35_000)
+
+      // Promises should still be pending (not rejected with timeout)
+      let rejected = false
+      folderPromise.catch(() => {
+        rejected = true
+      })
+      announcementPromise.catch(() => {
+        rejected = true
+      })
+
+      // Allow microtasks to execute
+      await Promise.resolve()
+      expect(rejected).toBe(false)
+
+      client.destroy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
+

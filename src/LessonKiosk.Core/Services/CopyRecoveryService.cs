@@ -30,6 +30,32 @@ public class CopyRecoveryService : ICopyRecoveryService
             totalCleaned += cleanedOnDrive;
         }
 
+        try
+        {
+            string pendingDir = AppDataPaths.GetDefaultPendingDirectory();
+            if (Directory.Exists(pendingDir))
+            {
+                var pendingDirInfo = new DirectoryInfo(pendingDir);
+                foreach (var file in pendingDirInfo.EnumerateFiles("*.partial", SearchOption.AllDirectories))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        file.Delete();
+                        totalCleaned++;
+                    }
+                    catch
+                    {
+                        // התעלמות משגיאות אם קובץ נעול כרגע
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // התעלמות משגיאות גישה לתיקיית ההגשות
+        }
+
         if (totalCleaned > 0 && _logService != null)
         {
             await _logService.WriteLogAsync(new LogEntry

@@ -12,10 +12,15 @@ public class MachineIdService
 {
     private string? _cachedId;
 
+    public MachineIdService(string? fixedMachineId = null)
+    {
+        _cachedId = fixedMachineId;
+    }
+
     /// <summary>
     /// מחזיר את מזהה המכונה (מחושב פעם אחת ומאוחסן במטמון).
     /// </summary>
-    public string GetMachineId()
+    public virtual string GetMachineId()
     {
         return _cachedId ??= ComputeMachineId();
     }
@@ -36,14 +41,26 @@ public class MachineIdService
         try
         {
             using var searcher = new ManagementObjectSearcher(
-                "SELECT MACAddress FROM Win32_NetworkAdapter " +
-                "WHERE PhysicalAdapter=True AND NetEnabled=True");
+                "SELECT MACAddress FROM Win32_NetworkAdapter WHERE PhysicalAdapter=True");
+            using var collection = searcher.Get();
 
-            foreach (ManagementObject obj in searcher.Get())
+            var macs = new List<string>();
+            foreach (ManagementObject obj in collection)
             {
-                string? mac = obj["MACAddress"]?.ToString();
-                if (!string.IsNullOrWhiteSpace(mac))
-                    return mac.Replace(":", "").ToUpperInvariant();
+                using (obj)
+                {
+                    string? mac = obj["MACAddress"]?.ToString();
+                    if (!string.IsNullOrWhiteSpace(mac))
+                    {
+                        macs.Add(mac.Replace(":", "").Replace("-", "").ToUpperInvariant());
+                    }
+                }
+            }
+
+            if (macs.Count > 0)
+            {
+                macs.Sort(StringComparer.Ordinal);
+                return macs[0];
             }
         }
         catch { /* fallback */ }
@@ -60,12 +77,16 @@ public class MachineIdService
 
             using var searcher = new ManagementObjectSearcher(
                 $"SELECT VolumeSerialNumber FROM Win32_LogicalDisk WHERE DeviceID='{driveLetter}'");
+            using var collection = searcher.Get();
 
-            foreach (ManagementObject obj in searcher.Get())
+            foreach (ManagementObject obj in collection)
             {
-                string? serial = obj["VolumeSerialNumber"]?.ToString();
-                if (!string.IsNullOrWhiteSpace(serial))
-                    return serial.ToUpperInvariant();
+                using (obj)
+                {
+                    string? serial = obj["VolumeSerialNumber"]?.ToString();
+                    if (!string.IsNullOrWhiteSpace(serial))
+                        return serial.ToUpperInvariant();
+                }
             }
         }
         catch { /* fallback */ }
@@ -79,15 +100,19 @@ public class MachineIdService
         {
             using var searcher = new ManagementObjectSearcher(
                 "SELECT UUID FROM Win32_ComputerSystemProduct");
+            using var collection = searcher.Get();
 
-            foreach (ManagementObject obj in searcher.Get())
+            foreach (ManagementObject obj in collection)
             {
-                string? uuid = obj["UUID"]?.ToString();
-                if (!string.IsNullOrWhiteSpace(uuid) &&
-                    !uuid.Equals("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF", StringComparison.OrdinalIgnoreCase) &&
-                    !uuid.Equals("00000000-0000-0000-0000-000000000000", StringComparison.OrdinalIgnoreCase))
+                using (obj)
                 {
-                    return uuid.ToUpperInvariant();
+                    string? uuid = obj["UUID"]?.ToString();
+                    if (!string.IsNullOrWhiteSpace(uuid) &&
+                        !uuid.Equals("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF", StringComparison.OrdinalIgnoreCase) &&
+                        !uuid.Equals("00000000-0000-0000-0000-000000000000", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return uuid.ToUpperInvariant();
+                    }
                 }
             }
         }

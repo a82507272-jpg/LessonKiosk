@@ -13,6 +13,9 @@ public class TaskbarController : IDisposable
     [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
     private static extern nint FindWindow(string lpClassName, string? lpWindowName);
 
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
+    private static extern nint FindWindowEx(nint parentHandle, nint childAfter, string lclassName, string? windowTitle);
+
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(nint hWnd, int nCmdShow);
 
@@ -22,7 +25,7 @@ public class TaskbarController : IDisposable
     public bool IsHidden => _isHidden;
 
     /// <summary>
-    /// מסתיר את שורת המשימות הראשית והמשנית (במסכים מרובים).
+    /// מסתיר את שורת המשימות הראשית וכל שורות המשימות המשניות (במסכים מרובים).
     /// </summary>
     public void HideTaskbar()
     {
@@ -34,11 +37,10 @@ public class TaskbarController : IDisposable
                 ShowWindow(primaryTray, SW_HIDE);
             }
 
-            nint secondaryTray = FindWindow("Shell_SecondaryTrayWnd", null);
-            if (secondaryTray != nint.Zero)
-            {
-                ShowWindow(secondaryTray, SW_HIDE);
-            }
+            ToggleSecondaryTaskbars(
+                prev => FindWindowEx(nint.Zero, prev, "Shell_SecondaryTrayWnd", null),
+                (hwnd, cmd) => ShowWindow(hwnd, cmd),
+                SW_HIDE);
 
             _isHidden = true;
         }
@@ -49,7 +51,7 @@ public class TaskbarController : IDisposable
     }
 
     /// <summary>
-    /// מציג בחזרה את שורת המשימות של Windows.
+    /// מציג בחזרה את שורת המשימות של Windows (ראשית וכל המשניות).
     /// </summary>
     public void ShowTaskbar()
     {
@@ -61,11 +63,10 @@ public class TaskbarController : IDisposable
                 ShowWindow(primaryTray, SW_SHOW);
             }
 
-            nint secondaryTray = FindWindow("Shell_SecondaryTrayWnd", null);
-            if (secondaryTray != nint.Zero)
-            {
-                ShowWindow(secondaryTray, SW_SHOW);
-            }
+            ToggleSecondaryTaskbars(
+                prev => FindWindowEx(nint.Zero, prev, "Shell_SecondaryTrayWnd", null),
+                (hwnd, cmd) => ShowWindow(hwnd, cmd),
+                SW_SHOW);
 
             _isHidden = false;
         }
@@ -73,6 +74,18 @@ public class TaskbarController : IDisposable
         {
             System.Diagnostics.Debug.WriteLine($"[TaskbarController] Error showing taskbar: {ex.Message}");
         }
+    }
+
+    internal static int ToggleSecondaryTaskbars(Func<nint, nint> findNextSecondary, Action<nint, int> showWindow, int cmdShow)
+    {
+        int count = 0;
+        nint secondaryTray = nint.Zero;
+        while ((secondaryTray = findNextSecondary(secondaryTray)) != nint.Zero)
+        {
+            showWindow(secondaryTray, cmdShow);
+            count++;
+        }
+        return count;
     }
 
     public void Dispose()

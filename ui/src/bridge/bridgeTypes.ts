@@ -125,6 +125,8 @@ export interface CopyJob {
   bytesTransferred: number
   totalFiles: number
   filesCompleted: number
+  filesFailed?: number
+  filesSkipped?: number
 }
 
 export type RequestStatus = 'Pending' | 'Approved' | 'Rejected'
@@ -188,6 +190,7 @@ export interface SystemInfo {
   machineName: string
   osVersion: string
   appVersion: string
+  isDevMode?: boolean
 }
 
 // --- 37 Command Types Map ---
@@ -283,6 +286,7 @@ export interface CommandPayloads {
   getLogs: { category?: LogCategory; limit?: number; skip?: number }
   requestMaintenanceExit: { reason?: 'AdminRequested' | 'Upgrade' | 'Shutdown' }
   getSystemInfo: void
+  openEmergencyExit: void
 }
 
 export interface CommandReturns {
@@ -365,6 +369,7 @@ export interface CommandReturns {
   getLogs: LogEntry[]
   requestMaintenanceExit: { success: true; exiting: true }
   getSystemInfo: SystemInfo
+  openEmergencyExit: { success: boolean }
 }
 
 export type ActionName = keyof CommandPayloads

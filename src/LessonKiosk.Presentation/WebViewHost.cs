@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -46,6 +47,10 @@ public class WebViewHost : IDisposable
     // to the admin URL that was NOT initiated by our code will be blocked.
     private volatile bool _adminNavigationAuthorized;
 
+    private readonly Action? _onEmergencyExit;
+    private readonly Action? _onDevToggleDrives;
+    private readonly Action? _onFatalProcessExit;
+
     public WebViewHost(
         WebView2 webView,
         WebMessageRouter router,
@@ -55,7 +60,10 @@ public class WebViewHost : IDisposable
         string? uiRootPath = null,
         ILogService? logService = null,
         IFolderTreeService? folderTreeService = null,
-        string? pendingDirectory = null)
+        string? pendingDirectory = null,
+        Action? onEmergencyExit = null,
+        Action? onDevToggleDrives = null,
+        Action? onFatalProcessExit = null)
     {
         _webView = webView ?? throw new ArgumentNullException(nameof(webView));
         _router = router ?? throw new ArgumentNullException(nameof(router));
@@ -64,6 +72,9 @@ public class WebViewHost : IDisposable
         _copyService = copyService ?? throw new ArgumentNullException(nameof(copyService));
         _logService = logService;
         _folderTreeService = folderTreeService;
+        _onEmergencyExit = onEmergencyExit;
+        _onDevToggleDrives = onDevToggleDrives;
+        _onFatalProcessExit = onFatalProcessExit;
 
         _uiRootPath = uiRootPath ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ui");
         _pendingDirectory = pendingDirectory ?? AppDataPaths.GetDefaultPendingDirectory();
@@ -89,7 +100,7 @@ public class WebViewHost : IDisposable
             "--disable-features=msSmartScreenProtection,msEdgeVariations,msAppSuspension",
             "--disable-backgrounding-occluded-windows",
             "--disable-renderer-backgrounding",
-            "--disk-cache-size=104857600",
+            "--disable-http-cache",
             "--disable-component-update"
         };
 
@@ -125,6 +136,8 @@ public class WebViewHost : IDisposable
             {
                 _webView.CoreWebView2.Profile.IsGeneralAutofillEnabled = false;
                 _webView.CoreWebView2.Profile.IsPasswordAutosaveEnabled = false;
+                await _webView.CoreWebView2.Profile.ClearBrowsingDataAsync(
+                    CoreWebView2BrowsingDataKinds.DiskCache | CoreWebView2BrowsingDataKinds.CacheStorage);
             }
         }
         catch
@@ -149,6 +162,9 @@ public class WebViewHost : IDisposable
 
         // (5) After each navigation push a new history entry so there is nothing to go "back" to
         _webView.CoreWebView2.NavigationCompleted += OnNavigationCompleted;
+
+        // (6) האזנה לקיצורי מקשים ברמת פקד ה-WPF
+        _webView.KeyDown += OnWebViewKeyDown;
         // ===================================================
 
         // רישום לקבלת הודעות מ-JS (window.chrome.webview.postMessage)
@@ -341,6 +357,59 @@ public class WebViewHost : IDisposable
         }
     }
 
+    public enum NavigationTarget
+    {
+        Blocked,
+        Internal,
+        Kiosk,
+        Admin
+    }
+
+    /// <summary>
+    /// Whitelist classification: verifies if a URL is permitted under kiosk security policy.
+    /// Only allows internal schemes (about:, data:) and HTTPS requests directly to ui.kiosk
+    /// under designated kiosk or admin routes. Blocks arbitrary external domains.
+    /// </summary>
+    public static NavigationTarget ClassifyNavigation(string? uriString)
+    {
+        if (string.IsNullOrWhiteSpace(uriString))
+            return NavigationTarget.Blocked;
+
+        if (!Uri.TryCreate(uriString, UriKind.Absolute, out Uri? uri))
+            return NavigationTarget.Blocked;
+
+        // Allow internal schemes (about:blank, data:...)
+        if (uri.Scheme.Equals("about", StringComparison.OrdinalIgnoreCase) ||
+            uri.Scheme.Equals("data", StringComparison.OrdinalIgnoreCase))
+        {
+            return NavigationTarget.Internal;
+        }
+
+        // Only HTTPS requests directly to the virtual host "ui.kiosk" are permissible
+        if (!uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) ||
+            !uri.Host.Equals("ui.kiosk", StringComparison.OrdinalIgnoreCase))
+        {
+            return NavigationTarget.Blocked;
+        }
+
+        string path = uri.AbsolutePath;
+        if (path.Equals("/kiosk", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/kiosk/", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/") ||
+            path.Equals(string.Empty))
+        {
+            return NavigationTarget.Kiosk;
+        }
+
+        if (path.Equals("/admin", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/admin/", StringComparison.OrdinalIgnoreCase))
+        {
+            return NavigationTarget.Admin;
+        }
+
+        return NavigationTarget.Blocked;
+    }
+
     /// <summary>
     /// Whitelist enforcement: cancels any navigation to a URL that is not the
     /// kiosk page or the admin page. Prevents back-gesture, address-bar, and
@@ -348,22 +417,9 @@ public class WebViewHost : IDisposable
     /// </summary>
     private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
-        string currentUri = Uri.UnescapeDataString(e.Uri).Replace('\\', '/');
-        string kioskUrl = Uri.UnescapeDataString(_allowedKioskUrl).Replace('\\', '/');
-        string adminUrl = Uri.UnescapeDataString(_allowedAdminUrl).Replace('\\', '/');
+        var target = ClassifyNavigation(e.Uri);
 
-        bool isKiosk    = currentUri.StartsWith(kioskUrl, StringComparison.OrdinalIgnoreCase)
-                       || currentUri.Contains("/ui/kiosk/", StringComparison.OrdinalIgnoreCase)
-                       || currentUri.EndsWith("/kiosk/index.html", StringComparison.OrdinalIgnoreCase);
-
-        bool isAdmin    = currentUri.StartsWith(adminUrl, StringComparison.OrdinalIgnoreCase)
-                       || currentUri.Contains("/ui/admin/", StringComparison.OrdinalIgnoreCase)
-                       || currentUri.EndsWith("/admin/index.html", StringComparison.OrdinalIgnoreCase);
-
-        bool isInternal = currentUri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)
-                       || currentUri.StartsWith("data:",  StringComparison.OrdinalIgnoreCase);
-
-        if (isAdmin)
+        if (target == NavigationTarget.Admin)
         {
             // Admin page is allowed if either explicitly authorized by code token OR if currently in Admin Mode
             if (_adminNavigationAuthorized || _adminExitGate.IsInAdminMode)
@@ -378,7 +434,7 @@ public class WebViewHost : IDisposable
             return;
         }
 
-        if (!isKiosk && !isInternal)
+        if (target != NavigationTarget.Kiosk && target != NavigationTarget.Internal)
         {
             e.Cancel = true;
             System.Diagnostics.Debug.WriteLine($"[WebViewHost][SECURITY] Blocked navigation to: {e.Uri}");
@@ -490,34 +546,90 @@ public class WebViewHost : IDisposable
 
     private void AttachSystemEvents()
     {
-        // אירועי USB
-        _usbWatcher.DriveConnected += (_, drive) => PostEventToWeb("usbConnected", drive);
-        _usbWatcher.DriveDisconnected += (_, letter) => PostEventToWeb("usbDisconnected", new { driveLetter = letter });
-        _usbWatcher.DrivesChanged += (_, drives) => PostEventToWeb("drivesChanged", drives);
+        _usbWatcher.DriveConnected += OnUsbDriveConnected;
+        _usbWatcher.DriveDisconnected += OnUsbDriveDisconnected;
+        _usbWatcher.DrivesChanged += OnUsbDrivesChanged;
 
-        // אירועי העתקה
-        _copyService.ProgressChanged += (_, progress) => PostEventToWeb("copyProgress", progress);
-        _copyService.JobCompleted += (_, job) => PostEventToWeb("copyJobCompleted", job);
+        _copyService.ProgressChanged += OnCopyProgressChanged;
+        _copyService.JobCompleted += OnCopyJobCompleted;
 
-        // אירועי עץ תיקיות
         if (_folderTreeService != null)
         {
-            _folderTreeService.FolderTreeChanged += (_, _) => PostEventToWeb("folderTreeChanged");
+            _folderTreeService.FolderTreeChanged += OnFolderTreeChanged;
         }
 
-        // אירועי שער ניהול
-        _adminExitGate.SecretComboTriggered += (_, _) => PostEventToWeb("adminSecretComboTriggered");
-        _adminExitGate.AdminAccessGranted += (_, _) =>
+        _adminExitGate.SecretComboTriggered += OnAdminSecretComboTriggered;
+        _adminExitGate.AdminAccessGranted += OnAdminAccessGranted;
+        _adminExitGate.AdminAccessDenied += OnAdminAccessDenied;
+        _adminExitGate.ReturnedToKiosk += OnAdminReturnedToKiosk;
+    }
+
+    private void DetachSystemEvents()
+    {
+        _usbWatcher.DriveConnected -= OnUsbDriveConnected;
+        _usbWatcher.DriveDisconnected -= OnUsbDriveDisconnected;
+        _usbWatcher.DrivesChanged -= OnUsbDrivesChanged;
+
+        _copyService.ProgressChanged -= OnCopyProgressChanged;
+        _copyService.JobCompleted -= OnCopyJobCompleted;
+
+        if (_folderTreeService != null)
         {
-            PostEventToWeb("adminAccessGranted");
-            NavigateToAdmin();
-        };
-        _adminExitGate.AdminAccessDenied += (_, reason) => PostEventToWeb("adminAccessDenied", new { reason });
-        _adminExitGate.ReturnedToKiosk += (_, _) =>
+            _folderTreeService.FolderTreeChanged -= OnFolderTreeChanged;
+        }
+
+        _adminExitGate.SecretComboTriggered -= OnAdminSecretComboTriggered;
+        _adminExitGate.AdminAccessGranted -= OnAdminAccessGranted;
+        _adminExitGate.AdminAccessDenied -= OnAdminAccessDenied;
+        _adminExitGate.ReturnedToKiosk -= OnAdminReturnedToKiosk;
+    }
+
+    private void OnUsbDriveConnected(object? sender, UsbDriveInfo drive) => PostEventToWeb("usbConnected", drive);
+    private void OnUsbDriveDisconnected(object? sender, string letter) => PostEventToWeb("usbDisconnected", new { driveLetter = letter });
+    private void OnUsbDrivesChanged(object? sender, IReadOnlyList<UsbDriveInfo> drives) => PostEventToWeb("drivesChanged", drives);
+
+    private void OnCopyProgressChanged(object? sender, CopyProgress progress) => PostEventToWeb("copyProgress", progress);
+    private void OnCopyJobCompleted(object? sender, CopyJob job) => PostEventToWeb("copyJobCompleted", job);
+
+    private void OnFolderTreeChanged(object? sender, EventArgs e) => PostEventToWeb("folderTreeChanged");
+
+    private void OnAdminSecretComboTriggered(object? sender, EventArgs e) => PostEventToWeb("adminSecretComboTriggered");
+    private void OnAdminAccessGranted(object? sender, EventArgs e)
+    {
+        PostEventToWeb("adminAccessGranted");
+        NavigateToAdmin();
+    }
+    private void OnAdminAccessDenied(object? sender, string reason) => PostEventToWeb("adminAccessDenied", new { reason });
+    private void OnAdminReturnedToKiosk(object? sender, EventArgs e)
+    {
+        PostEventToWeb("returnedToKiosk");
+        NavigateToKiosk();
+    }
+
+    public enum ProcessRecoveryAction
+    {
+        Reload,
+        RestartApplication,
+        AbortTooManyCrashes
+    }
+
+    /// <summary>
+    /// Pure decision logic for handling WebView2 process crashes.
+    /// Extracted for deterministic unit testing.
+    /// </summary>
+    public static ProcessRecoveryAction DetermineRecoveryAction(CoreWebView2ProcessFailedKind kind, int crashCountWithinWindow)
+    {
+        if (kind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
         {
-            PostEventToWeb("returnedToKiosk");
-            NavigateToKiosk();
-        };
+            return ProcessRecoveryAction.RestartApplication;
+        }
+
+        if (crashCountWithinWindow > 5)
+        {
+            return ProcessRecoveryAction.AbortTooManyCrashes;
+        }
+
+        return ProcessRecoveryAction.Reload;
     }
 
     private DateTimeOffset _lastProcessFailedRecovery = DateTimeOffset.MinValue;
@@ -563,8 +675,49 @@ public class WebViewHost : IDisposable
         }
         _lastProcessFailedRecovery = now;
 
-        // הגנה מפני לולאת קריסות אינסופית
-        if (_processFailedCount > 5)
+        var recoveryAction = DetermineRecoveryAction(e.ProcessFailedKind, _processFailedCount);
+
+        if (recoveryAction == ProcessRecoveryAction.RestartApplication)
+        {
+            try
+            {
+                File.AppendAllText(traceLogPath, $"[WebViewProcessFailed] Fatal browser process exit detected. Triggering recovery...\n");
+            }
+            catch { }
+
+            _onFatalProcessExit?.Invoke();
+
+            _webView.Dispatcher.InvokeAsync(() =>
+            {
+                try
+                {
+                    // אם קיים Watchdog מפקח - יציאה בקוד 1 תגרום לו להפעיל את העמדה מחדש מיידית.
+                    // אם רץ עצמאית ללא Watchdog - ננסה להפעיל תהליך חדש לפני היציאה.
+                    string? exePath = Environment.ProcessPath;
+                    if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
+                    {
+                        var procList = Process.GetProcessesByName("LessonKiosk.Watchdog");
+                        if (procList.Length == 0)
+                        {
+                            Process.Start(new ProcessStartInfo
+                            {
+                                FileName = exePath,
+                                Arguments = string.Join(" ", Environment.GetCommandLineArgs().Skip(1)),
+                                UseShellExecute = true
+                            });
+                        }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    Environment.Exit(1);
+                }
+            });
+            return;
+        }
+
+        if (recoveryAction == ProcessRecoveryAction.AbortTooManyCrashes)
         {
             try
             {
@@ -574,6 +727,7 @@ public class WebViewHost : IDisposable
             return;
         }
 
+        // recoveryAction == ProcessRecoveryAction.Reload
         _webView.Dispatcher.InvokeAsync(async () =>
         {
             try
@@ -602,10 +756,13 @@ public class WebViewHost : IDisposable
             _isDisposed = true;
             try
             {
+                DetachSystemEvents();
+
                 Action unregister = () =>
                 {
                     try
                     {
+                        _webView.KeyDown -= OnWebViewKeyDown;
                         _webView.CoreWebView2.WebMessageReceived -= OnWebMessageReceived;
                         _webView.CoreWebView2.ProcessFailed      -= OnProcessFailed;
                         _webView.CoreWebView2.NavigationStarting  -= OnNavigationStarting;
@@ -624,6 +781,38 @@ public class WebViewHost : IDisposable
                 }
             }
             catch { }
+        }
+    }
+
+    private void OnWebViewKeyDown(object? sender, System.Windows.Input.KeyEventArgs e)
+    {
+        bool isCtrl = System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Control);
+        bool isAlt = System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Alt);
+        bool isShift = System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Shift);
+
+        // 1. Ctrl + Alt + Shift + F12: Emergency Exit (Native WPF Dialog)
+        if (e.Key == System.Windows.Input.Key.F12 && isCtrl && isAlt && isShift)
+        {
+            e.Handled = true;
+            _onEmergencyExit?.Invoke();
+            return;
+        }
+
+        // 2. Ctrl + Alt + Shift + X or Ctrl + Shift + A: Admin Secret Combo
+        if ((e.Key == System.Windows.Input.Key.X && isCtrl && isAlt && isShift) ||
+            (e.Key == System.Windows.Input.Key.A && isCtrl && isShift && !isAlt))
+        {
+            e.Handled = true;
+            PostEventToWeb("adminSecretComboTriggered");
+            return;
+        }
+
+        // 3. Ctrl + Shift + D: Dev toggle internal drives
+        if (e.Key == System.Windows.Input.Key.D && isCtrl && (isShift || isAlt))
+        {
+            e.Handled = true;
+            _onDevToggleDrives?.Invoke();
+            return;
         }
     }
 }

@@ -18,13 +18,19 @@ public class UsbWatcherService : IUsbWatcherService
     private readonly ILogService? _logService;
     private readonly object _lock = new();
     private readonly Timer _pollingTimer;
+    private int _isRefreshing;
 
+    private readonly HashSet<string> _excludedDrives = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _lastScanErrors = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, UsbDriveInfo> _activeDrives = new(StringComparer.OrdinalIgnoreCase);
     private bool _includeInternalDrives;
 
     public event EventHandler<UsbDriveInfo>? DriveConnected;
     public event EventHandler<string>? DriveDisconnected;
     public event EventHandler<IReadOnlyList<UsbDriveInfo>>? DrivesChanged;
+
+    /// <inheritdoc />
+    public IReadOnlyCollection<string> ExcludedDrives => _excludedDrives;
 
     /// <inheritdoc />
     public bool IncludeInternalDrives
@@ -51,11 +57,21 @@ public class UsbWatcherService : IUsbWatcherService
     public UsbWatcherService(
         IFreeSpaceCalculator freeSpaceCalculator,
         Func<IEnumerable<System.IO.DriveInfo>>? driveInfoProvider = null,
-        ILogService? logService = null)
+        ILogService? logService = null,
+        IEnumerable<string>? excludedDrives = null)
     {
         _freeSpaceCalculator = freeSpaceCalculator ?? throw new ArgumentNullException(nameof(freeSpaceCalculator));
         _driveInfoProvider = driveInfoProvider ?? (() => System.IO.DriveInfo.GetDrives());
         _logService = logService;
+
+        var drivesToExclude = excludedDrives ?? ["I:\\", "W:\\"];
+        foreach (var drive in drivesToExclude)
+        {
+            if (!string.IsNullOrWhiteSpace(drive))
+            {
+                _excludedDrives.Add(NormalizeDriveLetter(drive));
+            }
+        }
 
         // סריקה ראשונית בעת אתחול
         RefreshDrives();
@@ -107,19 +123,30 @@ public class UsbWatcherService : IUsbWatcherService
     /// <inheritdoc />
     public void RefreshDrives()
     {
-        var currentDisks = new Dictionary<string, UsbDriveInfo>(StringComparer.OrdinalIgnoreCase);
+        if (Interlocked.CompareExchange(ref _isRefreshing, 1, 0) != 0)
+            return;
+
+        try
+        {
+            var currentDisks = new Dictionary<string, UsbDriveInfo>(StringComparer.OrdinalIgnoreCase);
 
         try
         {
             var systemDrives = _driveInfoProvider();
+            var encounteredDrives = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             foreach (var d in systemDrives)
             {
                 string driveLetter = string.Empty;
                 try
                 {
-                    driveLetter = NormalizeDriveLetter(d.Name);
+                    driveLetter = NormalizeDriveLetter(d?.Name ?? string.Empty);
+                    if (!string.IsNullOrEmpty(driveLetter))
+                    {
+                        encounteredDrives.Add(driveLetter);
+                    }
 
-                    if (!IsCandidateUsbDrive(d, driveLetter))
+                    if (d == null || !IsCandidateUsbDrive(d, driveLetter))
                         continue;
 
                     long physicalFree = d.AvailableFreeSpace;
@@ -146,23 +173,52 @@ public class UsbWatcherService : IUsbWatcherService
                     };
 
                     currentDisks[driveLetter] = usbDrive;
+
+                    // התאוששות משגיאה קודמת — איפוס מעקב השגיאות לכונן זה
+                    lock (_lock)
+                    {
+                        _lastScanErrors.Remove(driveLetter);
+                    }
                 }
                 catch (Exception ex)
                 {
-                    // כוננים שאינם מוכנים זמנית או נכשלו בקריאה
-                    _ = _logService?.WriteLogAsync(new LogEntry
+                    // כוננים שאינם מוכנים זמנית או נכשלו בקריאה - רישום רק בשינוי מצב/הודעת שגיאה (Throttling)
+                    bool shouldLog = false;
+                    lock (_lock)
                     {
-                        Category = LogCategory.System,
-                        Severity = LogSeverity.Warning,
-                        Action = "UsbDriveScanWarning",
-                        Message = $"התרעת קריאת כונן {driveLetter}: {ex.Message}",
-                        Details = new Dictionary<string, string>
+                        if (!_lastScanErrors.TryGetValue(driveLetter, out var prevError) || prevError != ex.Message)
                         {
-                            ["driveLetter"] = driveLetter,
-                            ["driveName"] = d.Name,
-                            ["error"] = ex.Message
+                            _lastScanErrors[driveLetter] = ex.Message;
+                            shouldLog = true;
                         }
-                    });
+                    }
+
+                    if (shouldLog)
+                    {
+                        _ = _logService?.WriteLogAsync(new LogEntry
+                        {
+                            Category = LogCategory.System,
+                            Severity = LogSeverity.Warning,
+                            Action = "UsbDriveScanWarning",
+                            Message = $"התרעת קריאת כונן {driveLetter}: {ex.Message}",
+                            Details = new Dictionary<string, string>
+                            {
+                                ["driveLetter"] = driveLetter,
+                                ["driveName"] = d?.Name ?? string.Empty,
+                                ["error"] = ex.Message
+                            }
+                        });
+                    }
+                }
+            }
+
+            // ניקוי כוננים שהוסרו לחלוטין ממעקב השגיאות
+            lock (_lock)
+            {
+                var obsoleteErrors = _lastScanErrors.Keys.Where(k => !encounteredDrives.Contains(k)).ToList();
+                foreach (var k in obsoleteErrors)
+                {
+                    _lastScanErrors.Remove(k);
                 }
             }
         }
@@ -255,6 +311,11 @@ public class UsbWatcherService : IUsbWatcherService
 
             DrivesChanged?.Invoke(this, currentDrivesSnapshot);
         }
+        }
+        finally
+        {
+            _isRefreshing = 0;
+        }
     }
 
     /// <inheritdoc />
@@ -315,18 +376,24 @@ public class UsbWatcherService : IUsbWatcherService
 
     private static string NormalizeDriveLetter(string path)
     {
-        string? root = Path.GetPathRoot(path);
+        if (string.IsNullOrWhiteSpace(path))
+            return string.Empty;
+
+        string trimmed = path.Trim();
+        if (trimmed.Length == 1 && char.IsLetter(trimmed[0]))
+        {
+            return char.ToUpperInvariant(trimmed[0]) + ":\\";
+        }
+
+        string? root = Path.GetPathRoot(trimmed);
         if (string.IsNullOrEmpty(root))
-            root = path;
+            root = trimmed;
 
         return root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).ToUpperInvariant() + "\\";
     }
 
     private bool IsCandidateUsbDrive(System.IO.DriveInfo d, string driveLetter)
     {
-        if (!d.IsReady)
-            return false;
-
         if (d.DriveType is DriveType.Network or DriveType.CDRom or DriveType.NoRootDirectory or DriveType.Unknown)
             return false;
 
@@ -334,8 +401,11 @@ public class UsbWatcherService : IUsbWatcherService
         if (IncludeInternalDrives)
             return true;
 
-        // סינון כוננים ספציפיים לעמדה
-        if (driveLetter is "I:\\" or "W:\\")
+        if (!d.IsReady)
+            return false;
+
+        // סינון כוננים ספציפיים לעמדה (מוחרגים מתצורה)
+        if (_excludedDrives.Contains(driveLetter))
             return false;
 
         // תמיד לסנן את כונן המערכת

@@ -90,9 +90,120 @@ public class ConfigAndUsbTests : IDisposable
         Assert.Equal("הודעה לתלמידים", fourthConfig.IdleAnnouncementTitle);
         Assert.Equal("docx", fourthConfig.IdleAnnouncementType);
         Assert.Equal("<h3>הודעה</h3><p>שיעור מיוחד מחר</p>", fourthConfig.IdleAnnouncementContent);
-        Assert.Equal("notice.docx", fourthConfig.IdleAnnouncementFileName);
-        Assert.True(fourthConfig.IdleAnnouncementAutoScroll);
-        Assert.Equal(30, fourthConfig.IdleAnnouncementScrollSpeed);
+        // Act 7 - ExcludedDrives config settings
+        Assert.Contains("I:\\", fourthConfig.ExcludedDrives);
+        Assert.Contains("W:\\", fourthConfig.ExcludedDrives);
+        fourthConfig.ExcludedDrives.Add("Z:\\");
+        await fourthService.UpdateConfigAsync(fourthConfig);
+
+        var fifthService = new ConfigService(_configFile);
+        var fifthConfig = await fifthService.GetConfigAsync();
+        Assert.Contains("Z:\\", fifthConfig.ExcludedDrives);
+    }
+
+    [Fact]
+    public void UsbWatcherService_ExcludedDrives_DefaultsAndCustomExclusions()
+    {
+        var freeSpace = new FreeSpaceCalculator(_ => 10L * 1024 * 1024 * 1024);
+
+        // 1. ברירת מחדל: I:\ ו-W:\
+        using var defaultWatcher = new UsbWatcherService(freeSpace);
+        Assert.Contains("I:\\", defaultWatcher.ExcludedDrives);
+        Assert.Contains("W:\\", defaultWatcher.ExcludedDrives);
+
+        // 2. החרגה מותאמת אישית עם נרמול ("e", "f:")
+        using var customWatcher = new UsbWatcherService(
+            freeSpace,
+            () => [],
+            logService: null,
+            excludedDrives: ["e", "f:"]);
+
+        Assert.Contains("E:\\", customWatcher.ExcludedDrives);
+        Assert.Contains("F:\\", customWatcher.ExcludedDrives);
+        Assert.DoesNotContain("I:\\", customWatcher.ExcludedDrives);
+    }
+
+    [Fact]
+    public void UsbWatcherService_LogThrottling_DeduplicatesRepeatedScanWarnings()
+    {
+        bool shouldThrow = true;
+        string errorMessage = "Device I/O error";
+        var freeSpace = new FreeSpaceCalculator(drive =>
+        {
+            if (shouldThrow && drive.StartsWith("C", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new IOException(errorMessage);
+            }
+            return 10L * 1024 * 1024 * 1024;
+        });
+
+        var testLog = new TestLogService();
+        var driveC = new System.IO.DriveInfo("C:\\");
+        var drivesList = new List<System.IO.DriveInfo> { driveC };
+
+        using var watcher = new UsbWatcherService(
+            freeSpace,
+            () => drivesList,
+            testLog);
+
+        // הפעלת כוננים פנימיים מפעילה RefreshDrives ראשון ומייצרת שגיאה שנרשמת ליומן
+        watcher.IncludeInternalDrives = true;
+        int initialCount = testLog.Entries.Count(e => e.Action == "UsbDriveScanWarning");
+        Assert.Equal(1, initialCount);
+
+        // Act - קריאות חוזרות עם אותה שגיאה נבלמות ולא מייצרות לוג כפול
+        watcher.RefreshDrives();
+        watcher.RefreshDrives();
+        watcher.RefreshDrives();
+
+        int throttledCount = testLog.Entries.Count(e => e.Action == "UsbDriveScanWarning");
+        Assert.Equal(1, throttledCount);
+
+        // שינוי הודעת השגיאה - מייצר לוג חדש
+        errorMessage = "CRC hardware failure";
+        watcher.RefreshDrives();
+
+        int changedErrorCount = testLog.Entries.Count(e => e.Action == "UsbDriveScanWarning");
+        Assert.Equal(2, changedErrorCount);
+
+        // התאוששות מהשגיאה - מצב השגיאות מתאפס
+        shouldThrow = false;
+        watcher.RefreshDrives();
+
+        // תקלה חוזרת שוב לאחר התאוששות - מייצרת לוג חדש
+        shouldThrow = true;
+        watcher.RefreshDrives();
+
+        int recoveredThenFailedCount = testLog.Entries.Count(e => e.Action == "UsbDriveScanWarning");
+        Assert.Equal(3, recoveredThenFailedCount);
+    }
+
+    private class TestLogService : ILogService
+    {
+        public List<LogEntry> Entries { get; } = [];
+
+        public Task WriteLogAsync(LogEntry entry, CancellationToken cancellationToken = default)
+        {
+            lock (Entries)
+            {
+                Entries.Add(entry);
+            }
+            return Task.CompletedTask;
+        }
+
+        public Task RecordCopyAsync(CopyJob job, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task RecordRequestSubmittedAsync(PendingRequest request, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task RecordRequestReviewedAsync(PendingRequest request, bool approved, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task RecordAdminSessionAsync(string action, string? details = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task RecordSecurityEventAsync(string action, string details, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<LogEntry>> GetLogsAsync(LogCategory? category = null, DateTimeOffset? from = null, DateTimeOffset? to = null, int limit = 100, int skip = 0, CancellationToken cancellationToken = default)
+        {
+            lock (Entries)
+            {
+                return Task.FromResult<IReadOnlyList<LogEntry>>(Entries.ToList());
+            }
+        }
+        public Task PruneOldLogsAsync(int retentionDays = 30, long maxTotalBytes = 50 * 1024 * 1024, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     [Fact]
@@ -166,5 +277,26 @@ public class ConfigAndUsbTests : IDisposable
         // לחיצה נוספת מחזירה למצב כבוי
         await devCommand.ExecuteAsync(default);
         Assert.False(watcher.IncludeInternalDrives);
+    }
+
+    [Fact]
+    public async Task UsbWatcherService_ConcurrentRefresh_DoesNotThrowAndMaintainsConsistentState()
+    {
+        // Arrange
+        var freeSpace = new FreeSpaceCalculator(_ => 10L * 1024 * 1024 * 1024);
+        var simulatedDrives = new List<System.IO.DriveInfo>();
+        using var watcher = new UsbWatcherService(freeSpace, () => simulatedDrives);
+
+        // Act - Run 30 concurrent RefreshDrives calls across multiple threads
+        var tasks = Enumerable.Range(0, 30)
+            .Select(_ => Task.Run(() => watcher.RefreshDrives()))
+            .ToArray();
+
+        // Should complete cleanly without exceptions or deadlocks
+        await Task.WhenAll(tasks);
+
+        // Assert - state is consistent
+        var drives = watcher.GetConnectedDrives();
+        Assert.NotNull(drives);
     }
 }

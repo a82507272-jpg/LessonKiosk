@@ -30,6 +30,11 @@ public interface IUsbWatcherService : IDisposable
     bool IncludeInternalDrives { get; set; }
 
     /// <summary>
+    /// רשימת אותיות הכוננים המוחרגות מסריקת USB (כונני גיבוי ייעודיים).
+    /// </summary>
+    IReadOnlyCollection<string> ExcludedDrives { get; }
+
+    /// <summary>
     /// מחזיר את רשימת כל כונני ה-USB הנגישים והמוכנים כרגע.
     /// </summary>
     IReadOnlyList<UsbDriveInfo> GetConnectedDrives();

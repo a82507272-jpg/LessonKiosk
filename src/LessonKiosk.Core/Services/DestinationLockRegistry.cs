@@ -62,6 +62,22 @@ public class DestinationLockRegistry : IDestinationLockRegistry
         }
     }
 
+    internal int GetWaiterCount(string targetFilePath)
+    {
+        if (string.IsNullOrWhiteSpace(targetFilePath))
+            return 0;
+
+        string normalizedPath = NormalizePath(targetFilePath);
+        lock (_syncLock)
+        {
+            if (_locks.TryGetValue(normalizedPath, out var refLock))
+            {
+                return Math.Max(0, refLock.RefCount - 1);
+            }
+            return 0;
+        }
+    }
+
     private void ReleaseLock(string normalizedPath, RefCountedLock refLock)
     {
         lock (_syncLock)

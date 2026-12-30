@@ -94,4 +94,37 @@ describe('useInactivityTimer', () => {
     expect(result.current.showWarning).toBe(false)
     expect(onTimeout).not.toHaveBeenCalled()
   })
+
+  it('clears warning and timers when isPaused changes to true', () => {
+    const onTimeout = vi.fn()
+    let isPaused = false
+    const { result, rerender } = renderHook(() =>
+      useInactivityTimer({
+        timeoutMs: 1000,
+        countdownSeconds: 5,
+        isPaused,
+        onTimeout,
+      }),
+    )
+
+    // Advance to trigger warning
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(result.current.showWarning).toBe(true)
+
+    // Pause timer (e.g. navigation to idle or copying)
+    isPaused = true
+    rerender()
+
+    expect(result.current.showWarning).toBe(false)
+    expect(result.current.remainingSeconds).toBe(5)
+
+    // Further time advance should not call onTimeout
+    act(() => {
+      vi.advanceTimersByTime(5000)
+    })
+    expect(onTimeout).not.toHaveBeenCalled()
+  })
 })
+

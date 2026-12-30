@@ -187,13 +187,10 @@ public partial class App : Application
                 await logService.RecordSecurityEventAsync(args.Action, args.Details);
             };
 
-            // הפעלת ה-Hooks לקלט: במצב פיתוח/בדיקה המקלדת והעכבר חופשיים לחלוטין ללא שום Hooks
+            // הפעלת ה-Hooks לקלט: המקלדת מוגנת בהתאם למצב הרצה אך שילובי החירום והמנהל פעילים תמיד
             inputGuard.BlockDangerousKeys = !isDevMode;
             inputGuard.IsDevMode = isDevMode;
-            if (!isDevMode)
-            {
-                inputGuard.InstallHooks();
-            }
+            inputGuard.InstallHooks();
 
             File.AppendAllText(traceLogPath, $"[Startup] {DateTime.Now}: Step 3 - Initializing lockdown\n");
             await lockdown.InitializeAsync();
@@ -211,6 +208,11 @@ public partial class App : Application
             var mainWindow = _serviceProvider.GetRequiredService<MainWindow>();
             mainWindow.IsDevMode = isDevMode;
             MainWindow = mainWindow;
+
+            inputGuard.DevToggleInternalDrivesRequested += (_, _) =>
+            {
+                mainWindow.Dispatcher.InvokeAsync(mainWindow.ToggleInternalDrives);
+            };
 
             if (isDevMode)
             {
@@ -291,21 +293,19 @@ public partial class App : Application
 
     private void SetupNightlyMaintenanceTimer()
     {
-        // בדיקה אחת לשעה לתחזוקה לילית שקטה
+        // בדיקה אחת ל-20 דקות לתחזוקה לילית שקטה בחלון שעות 04:00-06:00
         _maintenanceTimer = new System.Threading.Timer(async _ =>
         {
             try
             {
                 var now = DateTime.Now;
-                if (now.Hour == 4 && _lastMaintenanceDay != now.Day)
+                if (now.Hour >= 4 && now.Hour < 6 && _lastMaintenanceDay != now.Day)
                 {
-                    _lastMaintenanceDay = now.Day;
-
                     // ביצוע תחזוקה רק אם אין משימת העתקה פעילה
                     var copyService = _serviceProvider?.GetService<IFileCopyService>();
                     if (copyService != null && copyService.GetActiveJobs().Count > 0)
                     {
-                        return;
+                        return; // ננסה שוב בסבב הבא באותו חלון שעות
                     }
 
                     var logService = _serviceProvider?.GetService<ILogService>();
@@ -322,10 +322,13 @@ public partial class App : Application
 
                     var treeService = _serviceProvider?.GetService<IFolderTreeService>();
                     treeService?.InvalidateSearchCache();
+
+                    // עדכון שבוצעה תחזוקה להיום מתבצע אך ורק בסיום מוצלח של פעולות התחזוקה
+                    _lastMaintenanceDay = now.Day;
                 }
             }
             catch { }
-        }, null, TimeSpan.FromMinutes(10), TimeSpan.FromHours(1));
+        }, null, TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(20));
     }
 
     private static void EnsureCompanionWatchdogRunning()

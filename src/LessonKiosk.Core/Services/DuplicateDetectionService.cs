@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-
 namespace LessonKiosk.Core.Services;
 
 /// <summary>
@@ -7,26 +5,33 @@ namespace LessonKiosk.Core.Services;
 /// </summary>
 public class DuplicateDetectionService : IDuplicateDetectionService
 {
+    private readonly IDestinationLockRegistry? _lockRegistry;
+
+    public DuplicateDetectionService(IDestinationLockRegistry? lockRegistry = null)
+    {
+        _lockRegistry = lockRegistry;
+    }
+
     /// <inheritdoc />
-    public async Task<DuplicateCheckResult> CheckDuplicateAsync(string sourceFilePath, string targetFilePath, CancellationToken cancellationToken = default)
+    public Task<DuplicateCheckResult> CheckDuplicateAsync(string sourceFilePath, string targetFilePath, CancellationToken cancellationToken = default)
     {
         var result = new DuplicateCheckResult
         {
             SuggestedAlternativePath = targetFilePath
         };
 
-        if (!File.Exists(targetFilePath))
+        if (!IsTaken(targetFilePath))
         {
             result.Exists = false;
-            return result;
+            return Task.FromResult(result);
         }
 
         result.Exists = true;
         result.SuggestedAlternativePath = GenerateUniqueFilePath(targetFilePath);
 
-        if (!File.Exists(sourceFilePath))
+        if (!File.Exists(sourceFilePath) || !File.Exists(targetFilePath))
         {
-            return result;
+            return Task.FromResult(result);
         }
 
         var sourceInfo = new FileInfo(sourceFilePath);
@@ -34,19 +39,13 @@ public class DuplicateDetectionService : IDuplicateDetectionService
 
         result.HasSameSize = sourceInfo.Length == targetInfo.Length;
 
-        // בדיקת תוכן ע"י Hash רק אם הגודל זהה (אופטימיזציה למהירות)
-        if (result.HasSameSize)
-        {
-            result.HasSameContent = await CompareFileHashesAsync(sourceFilePath, targetFilePath, cancellationToken);
-        }
-
-        return result;
+        return Task.FromResult(result);
     }
 
     /// <inheritdoc />
     public string GenerateUniqueFilePath(string targetFilePath)
     {
-        if (!File.Exists(targetFilePath))
+        if (!IsTaken(targetFilePath))
             return targetFilePath;
 
         string? dir = Path.GetDirectoryName(targetFilePath) ?? string.Empty;
@@ -60,26 +59,19 @@ public class DuplicateDetectionService : IDuplicateDetectionService
             candidate = Path.Combine(dir, $"{nameWithoutExt} ({counter}){ext}");
             counter++;
         }
-        while (File.Exists(candidate));
+        while (IsTaken(candidate));
 
         return candidate;
     }
 
-    private static async Task<bool> CompareFileHashesAsync(string file1, string file2, CancellationToken cancellationToken)
+    private bool IsTaken(string path)
     {
-        try
-        {
-            await using var stream1 = new FileStream(file1, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, true);
-            await using var stream2 = new FileStream(file2, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, true);
+        if (File.Exists(path))
+            return true;
 
-            byte[] hash1 = await SHA256.HashDataAsync(stream1, cancellationToken);
-            byte[] hash2 = await SHA256.HashDataAsync(stream2, cancellationToken);
+        if (_lockRegistry != null && _lockRegistry.IsLocked(path))
+            return true;
 
-            return CryptographicOperations.FixedTimeEquals(hash1, hash2);
-        }
-        catch
-        {
-            return false;
-        }
+        return false;
     }
 }

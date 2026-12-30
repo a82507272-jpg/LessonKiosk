@@ -41,9 +41,10 @@ public class LicenseFile
 }
 
 /// <summary>
-/// מבנה קובץ trial.json — שומר את תאריך ההפעלה הראשונה.
+/// מבנה קובץ trial.json — שומר את תאריך ההפעלה הראשונה וחתימת HMAC.
 /// </summary>
 public class TrialFile
 {
     public string FirstRunAt { get; set; } = string.Empty;
+    public string Signature  { get; set; } = string.Empty;
 }

@@ -221,6 +221,19 @@ public class CopyJob
     }
 
     /// <summary>
+    /// מחזיר סך כל בתים של פריטים שטרם הושלמו (Pending) באופן מסונכרן וללא שכפול רשימה.
+    /// </summary>
+    public long GetRemainingPendingBytes()
+    {
+        lock (_itemsLock)
+        {
+            return Items
+                .Where(it => it.Status == CopyFileStatus.Pending)
+                .Sum(it => it.SizeBytes);
+        }
+    }
+
+    /// <summary>
     /// מועד יצירת העבודה.
     /// </summary>
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;

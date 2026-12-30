@@ -307,6 +307,8 @@ export async function handleMockCommand<A extends ActionName>(
         bytesTransferred: 0,
         totalFiles,
         filesCompleted: 0,
+        filesFailed: 0,
+        filesSkipped: 0,
       }
       activeJobs.set(jobId, newJob)
 
@@ -480,11 +482,14 @@ export async function handleMockCommand<A extends ActionName>(
       return mockLogs as CommandReturns[A]
     case 'requestMaintenanceExit':
       return { success: true, exiting: true } as CommandReturns[A]
+    case 'openEmergencyExit':
+      return { success: true } as CommandReturns[A]
     case 'getSystemInfo':
       return {
         machineName: 'SHMAATA-DEV-01',
         osVersion: 'Windows 11 Pro (Mock)',
         appVersion: '1.2.0',
+        isDevMode: true,
       } as CommandReturns[A]
 
     default: {

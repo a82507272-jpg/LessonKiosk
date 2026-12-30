@@ -106,7 +106,16 @@ public class FolderPasswordService : IFolderPasswordService
         await EnsureLoadedAsync(cancellationToken);
 
         string normalized = NormalizePath(folderPath);
-        return FindProtectionEntry(normalized) != null;
+
+        await _lock.WaitAsync(cancellationToken);
+        try
+        {
+            return FindProtectionEntry(normalized) != null;
+        }
+        finally
+        {
+            _lock.Release();
+        }
     }
 
     /// <inheritdoc />
@@ -115,12 +124,24 @@ public class FolderPasswordService : IFolderPasswordService
         await EnsureLoadedAsync(cancellationToken);
 
         string normalized = NormalizePath(folderPath);
-        var entry = FindProtectionEntry(normalized);
+        string? folderHash = null;
+        string? unifiedHash = null;
 
-        // אם התיקייה וכל אבותיה אינם מוגנים - הגישה מורשית
-        if (entry == null)
+        await _lock.WaitAsync(cancellationToken);
+        try
         {
-            return true;
+            var entry = FindProtectionEntry(normalized);
+            if (entry == null)
+            {
+                return true;
+            }
+
+            folderHash = entry.Value.Value;
+            _passwordHashes.TryGetValue(UnifiedPasswordKey, out unifiedHash);
+        }
+        finally
+        {
+            _lock.Release();
         }
 
         // אם התיקייה מוגנת אך לא סופקה סיסמה
@@ -130,18 +151,15 @@ public class FolderPasswordService : IFolderPasswordService
         }
 
         // 1. בדיקה מול הסיסמה הספציפית שנשמרה לתיקייה
-        if (VerifyPasswordHash(password, entry.Value.Value))
+        if (folderHash != null && VerifyPasswordHash(password, folderHash))
         {
             return true;
         }
 
         // 2. בדיקה מול הסיסמה המאוחדת אם הוגדרה
-        if (_passwordHashes.TryGetValue(UnifiedPasswordKey, out string? unifiedHash) && !string.IsNullOrEmpty(unifiedHash))
+        if (!string.IsNullOrEmpty(unifiedHash) && VerifyPasswordHash(password, unifiedHash))
         {
-            if (VerifyPasswordHash(password, unifiedHash))
-            {
-                return true;
-            }
+            return true;
         }
 
         return false;
@@ -492,11 +510,20 @@ public class FolderPasswordService : IFolderPasswordService
 
         string normalized = path.Trim();
 
-        // אם הנתיב מלא ומתחיל ב-LessonsRoot, מחלצים נתיב יחסי
-        if (!string.IsNullOrWhiteSpace(_lessonsRootPath) &&
-            normalized.StartsWith(_lessonsRootPath, StringComparison.OrdinalIgnoreCase))
+        // אם הנתיב מלא ומתחיל ב-LessonsRoot עם מפריד נתיב תקין, מחלצים נתיב יחסי
+        if (!string.IsNullOrWhiteSpace(_lessonsRootPath))
         {
-            normalized = normalized[_lessonsRootPath.Length..];
+            string root = _lessonsRootPath.TrimEnd('\\', '/');
+            if (normalized.Equals(root, StringComparison.OrdinalIgnoreCase))
+            {
+                return string.Empty;
+            }
+
+            if (normalized.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase) ||
+                normalized.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                normalized = normalized[(root.Length + 1)..];
+            }
         }
 
         normalized = normalized.Replace('\\', '/');

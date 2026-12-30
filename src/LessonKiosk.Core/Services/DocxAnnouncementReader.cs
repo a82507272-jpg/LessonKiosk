@@ -122,9 +122,9 @@ public static class DocxAnnouncementReader
     private static string ProcessRun(XElement r)
     {
         var rPr = r.Element(W + "rPr");
-        bool isBold = rPr?.Element(W + "b") != null;
-        bool isItalic = rPr?.Element(W + "i") != null;
-        bool isUnderline = rPr?.Element(W + "u") != null;
+        bool isBold = IsFormattingActive(rPr?.Element(W + "b"));
+        bool isItalic = IsFormattingActive(rPr?.Element(W + "i"));
+        bool isUnderline = IsFormattingActive(rPr?.Element(W + "u"));
 
         var sb = new StringBuilder();
         foreach (var item in r.Elements())
@@ -151,6 +151,16 @@ public static class DocxAnnouncementReader
         if (isUnderline) text = $"<u>{text}</u>";
 
         return text;
+    }
+
+    private static bool IsFormattingActive(XElement? element)
+    {
+        if (element == null) return false;
+        var val = element.Attribute(W + "val")?.Value;
+        if (val == null) return true;
+        return val != "0" &&
+               !val.Equals("false", StringComparison.OrdinalIgnoreCase) &&
+               !val.Equals("off", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string ProcessTable(XElement tbl)

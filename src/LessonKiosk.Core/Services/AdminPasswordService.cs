@@ -31,20 +31,43 @@ public class AdminPasswordService : IAdminPasswordService
 
         await EnsureLoadedAsync(cancellationToken);
 
-        if (string.IsNullOrEmpty(_cachedHash))
+        string? currentHash;
+        await _lock.WaitAsync(cancellationToken);
+        try
+        {
+            currentHash = _cachedHash;
+        }
+        finally
+        {
+            _lock.Release();
+        }
+
+        if (string.IsNullOrEmpty(currentHash))
             return false;
 
-        return FolderPasswordService.VerifyPasswordHash(password, _cachedHash);
+        return FolderPasswordService.VerifyPasswordHash(password, currentHash);
     }
 
     /// <inheritdoc />
     public async Task<bool> IsDefaultPasswordInUseAsync(CancellationToken cancellationToken = default)
     {
         await EnsureLoadedAsync(cancellationToken);
-        if (string.IsNullOrEmpty(_cachedHash))
+
+        string? currentHash;
+        await _lock.WaitAsync(cancellationToken);
+        try
+        {
+            currentHash = _cachedHash;
+        }
+        finally
+        {
+            _lock.Release();
+        }
+
+        if (string.IsNullOrEmpty(currentHash))
             return false;
 
-        return FolderPasswordService.VerifyPasswordHash(DefaultInitialPassword, _cachedHash);
+        return FolderPasswordService.VerifyPasswordHash(DefaultInitialPassword, currentHash);
     }
 
     public async Task SetAdminPasswordAsync(string newPassword, CancellationToken cancellationToken = default)
@@ -76,19 +99,60 @@ public class AdminPasswordService : IAdminPasswordService
             if (_isLoaded)
                 return;
 
+            string bakPath = _storageFilePath + ".bak";
+            string? parsedHash = null;
+
             if (File.Exists(_storageFilePath))
             {
-                string json = await File.ReadAllTextAsync(_storageFilePath, cancellationToken);
-                using var doc = JsonDocument.Parse(json);
-                if (doc.RootElement.TryGetProperty("passwordHash", out var hashProp))
+                try
                 {
-                    _cachedHash = hashProp.GetString();
+                    var fileInfo = new FileInfo(_storageFilePath);
+                    if (fileInfo.Length > 0)
+                    {
+                        string json = await File.ReadAllTextAsync(_storageFilePath, cancellationToken);
+                        using var doc = JsonDocument.Parse(json);
+                        if (doc.RootElement.TryGetProperty("passwordHash", out var hashProp))
+                        {
+                            parsedHash = hashProp.GetString();
+                        }
+                    }
+                }
+                catch
+                {
+                    // קובץ ראשי פגום — ננסה לשחזר מקובץ הגיבוי
                 }
             }
 
-            // אתחול ברירת מחדל בטוח אם הקובץ לא קיים עדיין
-            if (string.IsNullOrEmpty(_cachedHash))
+            // שחזור מקובץ .bak אם הקובץ הראשי פגום או ריק
+            if (string.IsNullOrEmpty(parsedHash) && File.Exists(bakPath))
             {
+                try
+                {
+                    var bakInfo = new FileInfo(bakPath);
+                    if (bakInfo.Length > 0)
+                    {
+                        string bakJson = await File.ReadAllTextAsync(bakPath, cancellationToken);
+                        using var doc = JsonDocument.Parse(bakJson);
+                        if (doc.RootElement.TryGetProperty("passwordHash", out var hashProp))
+                        {
+                            parsedHash = hashProp.GetString();
+                            if (!string.IsNullOrEmpty(parsedHash))
+                            {
+                                try { File.Copy(bakPath, _storageFilePath, overwrite: true); } catch { }
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            if (!string.IsNullOrEmpty(parsedHash))
+            {
+                _cachedHash = parsedHash;
+            }
+            else
+            {
+                // אתחול ברירת מחדל בטוח אם הקובץ לא קיים עדיין או אם שני הקבצים פגומים
                 _cachedHash = FolderPasswordService.HashPassword(DefaultInitialPassword);
                 await SaveToFileAsync(_cachedHash, cancellationToken);
             }
@@ -107,6 +171,20 @@ public class AdminPasswordService : IAdminPasswordService
         if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
         {
             Directory.CreateDirectory(dir);
+        }
+
+        string bakPath = _storageFilePath + ".bak";
+        if (File.Exists(_storageFilePath))
+        {
+            try
+            {
+                var fileInfo = new FileInfo(_storageFilePath);
+                if (fileInfo.Length > 0)
+                {
+                    File.Copy(_storageFilePath, bakPath, overwrite: true);
+                }
+            }
+            catch { }
         }
 
         var data = new { passwordHash = hash, updatedAt = DateTimeOffset.UtcNow };

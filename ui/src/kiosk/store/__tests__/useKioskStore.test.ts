@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { useKioskStore, getRelativeDestinationForFile } from '../useKioskStore'
+import { useKioskStore, getRelativeDestinationForFile, isDefaultDestination } from '../useKioskStore'
 import { bridge } from '@/bridge/WebBridgeClient'
-import type { UsbDriveInfo, LessonFile, FolderNode } from '@/bridge/bridgeTypes'
+import type { UsbDriveInfo, LessonFile, FolderNode, CopyJob } from '@/bridge/bridgeTypes'
 
 describe('useKioskStore', () => {
   beforeEach(() => {
@@ -236,7 +236,20 @@ describe('useKioskStore', () => {
     expect(getRelativeDestinationForFile(file3)).toBe('intro.mp3')
   })
 
-  it('startCopy preserves direct parent folder when copying single files', async () => {
+  it('isDefaultDestination correctly identifies default and custom destinations', () => {
+    expect(isDefaultDestination()).toBe(true)
+    expect(isDefaultDestination(null)).toBe(true)
+    expect(isDefaultDestination(undefined)).toBe(true)
+    expect(isDefaultDestination('')).toBe(true)
+    expect(isDefaultDestination('שיעורים שהועתקו')).toBe(true)
+    expect(isDefaultDestination('F:\\שיעורים שהועתקו')).toBe(true)
+    expect(isDefaultDestination('F:/שיעורים שהועתקו')).toBe(true)
+    expect(isDefaultDestination('F:\\שיעורים שהועתקו\\הרב שך')).toBe(false)
+    expect(isDefaultDestination('הרב שך')).toBe(false)
+    expect(isDefaultDestination('custom_folder')).toBe(false)
+  })
+
+  it('startCopy preserves direct parent folder when copying single files to default destination', async () => {
     const mockDrive: UsbDriveInfo = {
       driveLetter: 'F:',
       volumeLabel: 'USB_DISK',
@@ -288,6 +301,119 @@ describe('useKioskStore', () => {
     }))
   })
 
+  it('startCopy copies single files directly without parent folder when copying to custom destination', async () => {
+    const mockDrive: UsbDriveInfo = {
+      driveLetter: 'F:',
+      volumeLabel: 'USB_DISK',
+      totalSizeBytes: 32_000_000_000,
+      totalFreeSpaceBytes: 16_000_000_000,
+      availableFreeSpaceBytes: 16_000_000_000,
+      driveFormat: 'FAT32',
+      isReady: true,
+      displayName: 'USB_DISK (F:)',
+      formattedAvailableSpace: '14.9 GB',
+      formattedTotalSize: '29.8 GB',
+    }
+    useKioskStore.getState().setDrives([mockDrive])
+
+    const nestedFile: LessonFile = {
+      fileName: 'halacha1.mp3',
+      relativePath: 'halacha/shabbat/halacha1.mp3',
+      fullPath: 'C:\\lessons\\halacha\\shabbat\\halacha1.mp3',
+      sizeBytes: 4_000_000,
+      fileExtension: '.mp3',
+      lastModified: '2026-10-01',
+      formattedDuration: '25:00',
+      formattedSize: '3.8 MB',
+    }
+
+    useKioskStore.getState().setSelectedItems(
+      new Set([nestedFile.fullPath]),
+      new Map([[nestedFile.fullPath, nestedFile]]),
+    )
+
+    const sendSpy = vi.spyOn(bridge, 'send').mockResolvedValueOnce({
+      jobId: 'job-custom-direct',
+      status: 'Queued',
+      totalFiles: 1,
+      totalBytes: 4_000_000,
+    })
+
+    const started = await useKioskStore.getState().startCopy('F:\\שיעורים שהועתקו\\הרב שך', 'הרב שך')
+    expect(started).toBe(true)
+    expect(sendSpy).toHaveBeenCalledWith('startCopy', expect.objectContaining({
+      targetDrive: 'F:',
+      destinationFolder: 'F:\\שיעורים שהועתקו\\הרב שך',
+      files: [
+        expect.objectContaining({
+          sourcePath: 'C:\\lessons\\halacha\\shabbat\\halacha1.mp3',
+          relativeDestinationPath: 'halacha1.mp3',
+        }),
+      ],
+    }))
+  })
+
+  it('startCopy preserves folder hierarchy when copying folders to a custom destination', async () => {
+    const mockDrive: UsbDriveInfo = {
+      driveLetter: 'F:',
+      volumeLabel: 'USB_DISK',
+      totalSizeBytes: 32_000_000_000,
+      totalFreeSpaceBytes: 16_000_000_000,
+      availableFreeSpaceBytes: 16_000_000_000,
+      driveFormat: 'FAT32',
+      isReady: true,
+      displayName: 'USB_DISK (F:)',
+      formattedAvailableSpace: '14.9 GB',
+      formattedTotalSize: '29.8 GB',
+    }
+    useKioskStore.getState().setDrives([mockDrive])
+
+    const folderNode: FolderNode = {
+      name: 'shabbat',
+      fullPath: 'C:\\lessons\\halacha\\shabbat',
+      relativePath: 'halacha/shabbat',
+      fileCount: 1,
+      isPasswordProtected: false,
+      files: [
+        {
+          fileName: 'halacha1.mp3',
+          relativePath: 'halacha/shabbat/halacha1.mp3',
+          fullPath: 'C:\\lessons\\halacha\\shabbat\\halacha1.mp3',
+          sizeBytes: 4_000_000,
+          fileExtension: '.mp3',
+          lastModified: '2026-10-01',
+          formattedDuration: '25:00',
+          formattedSize: '3.8 MB',
+        },
+      ],
+      subFolders: [],
+    }
+
+    useKioskStore.getState().setSelectedItems(
+      new Set([folderNode.fullPath]),
+      new Map(),
+      new Map([[folderNode.fullPath, folderNode]]),
+    )
+
+    vi.spyOn(bridge, 'send').mockImplementation(async (command, payload) => {
+      if (command === 'getFolderFiles') {
+        return folderNode.files
+      }
+      if (command === 'startCopy') {
+        return {
+          jobId: 'job-folder-custom',
+          status: 'Queued',
+          totalFiles: 1,
+          totalBytes: 4_000_000,
+        }
+      }
+      return null
+    })
+
+    const started = await useKioskStore.getState().startCopy('F:\\שיעורים שהועתקו\\הרב שך', 'הרב שך')
+    expect(started).toBe(true)
+  })
+
   it('refreshDrives automatically transitions from idle to main when drives are connected', async () => {
     useKioskStore.setState({ currentView: 'idle', connectedDrives: [], selectedDrive: null })
 
@@ -321,5 +447,98 @@ describe('useKioskStore', () => {
     expect(drives).toHaveLength(0)
     expect(useKioskStore.getState().currentView).toBe('idle')
     expect(useKioskStore.getState().selectedDrive).toBeNull()
+  })
+
+  it('updates lastCompletedJobSummary using filesFailed without counting skipped files as failed', () => {
+    const cleanup = useKioskStore.getState().init()
+
+    const mockCompletedJob: CopyJob = {
+      id: 'job-skipped-1',
+      targetDrive: 'E:',
+      status: 'Completed',
+      totalBytes: 20_000_000,
+      bytesTransferred: 20_000_000,
+      totalFiles: 10,
+      filesCompleted: 8,
+      filesFailed: 0,
+      filesSkipped: 2,
+      items: [],
+    }
+
+    ;(bridge as any).dispatchMockEvent('copyJobCompleted', mockCompletedJob)
+
+    const summary = useKioskStore.getState().lastCompletedJobSummary
+    expect(summary).not.toBeNull()
+    expect(summary?.filesCompleted).toBe(8)
+    expect(summary?.filesFailed).toBe(0)
+    expect(summary?.totalFiles).toBe(10)
+    expect(summary?.status).toBe('Completed')
+
+    cleanup()
+  })
+
+  it('cancels copy immediately if cancelCopy is triggered while startCopy is running', async () => {
+    const mockDrive: UsbDriveInfo = {
+      driveLetter: 'E:',
+      volumeLabel: 'USB',
+      totalSizeBytes: 8_000_000_000,
+      totalFreeSpaceBytes: 4_000_000_000,
+      availableFreeSpaceBytes: 4_000_000_000,
+      driveFormat: 'FAT32',
+      isReady: true,
+      displayName: 'USB (E:)',
+      formattedAvailableSpace: '4 GB',
+      formattedTotalSize: '8 GB',
+    }
+
+    const mockFile: LessonFile = {
+      fileName: 'test.mp3',
+      relativePath: 'test.mp3',
+      fullPath: 'C:\\Lessons\\test.mp3',
+      sizeBytes: 1_000_000,
+      fileExtension: '.mp3',
+      lastModified: '',
+      formattedDuration: '--',
+      formattedSize: '1 MB',
+    }
+
+    useKioskStore.setState({
+      selectedDrive: mockDrive,
+      selectedPaths: new Set([mockFile.fullPath]),
+      selectedFiles: new Map([[mockFile.fullPath, mockFile]]),
+      selectedFolders: new Map(),
+    })
+
+    let startCopyResolve: ((val: any) => void) | null = null
+    const cancelSpy = vi.fn().mockResolvedValue({ success: true })
+
+    vi.spyOn(bridge, 'send').mockImplementation(async (action) => {
+      if (action === 'startCopy') {
+        return new Promise((resolve) => {
+          startCopyResolve = resolve
+        })
+      }
+      if (action === 'cancelCopy') {
+        return cancelSpy()
+      }
+      return null
+    })
+
+    const copyPromise = useKioskStore.getState().startCopy()
+
+    // Wait microtask tick for prepareFilesToCopy and startCopy bridge call
+    await Promise.resolve()
+
+    // Simulate user clicking cancel while startCopy request is inflight
+    await useKioskStore.getState().cancelCopy()
+
+    // Backend responds with job
+    startCopyResolve!({ jobId: 'job-cancelled-early' })
+
+    const result = await copyPromise
+    expect(result).toBe(false)
+    expect(cancelSpy).toHaveBeenCalled()
+    expect(useKioskStore.getState().isCopying).toBe(false)
+    expect(useKioskStore.getState().lastCompletedJobSummary?.status).toBe('Cancelled')
   })
 })

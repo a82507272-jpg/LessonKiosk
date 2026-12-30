@@ -28,22 +28,22 @@ public class AppDesignConfig
     /// <summary>
     /// צבע ראשי (HEX/CSS).
     /// </summary>
-    public string PrimaryColor { get; set; } = "#C99A3E";
+    public string PrimaryColor { get; set; } = "#2563EB";
 
     /// <summary>
     /// צבע רקע ראשי (HEX/CSS).
     /// </summary>
-    public string BackgroundColor { get; set; } = "#0B1018";
+    public string BackgroundColor { get; set; } = "#F8FAFC";
 
     /// <summary>
     /// צבע טקסט ראשי (HEX/CSS).
     /// </summary>
-    public string TextColor { get; set; } = "#F1E6C8";
+    public string TextColor { get; set; } = "#0F172A";
 
     /// <summary>
     /// נתיב לקובץ הלוגו.
     /// </summary>
-    public string LogoPath { get; set; } = "../shared/assets/crest.png";
+    public string LogoPath { get; set; } = "/assets/crest.png";
 
     /// <summary>
     /// נתיב לתמונת רקע (אופציונלי).
@@ -59,6 +59,12 @@ public class AppDesignConfig
     /// רשימת נתיבי תיקיות שעבורן תופעל הסרת רעשים אוטומטית (סעיף 10 באפיון).
     /// </summary>
     public List<string> NoiseReductionFolders { get; set; } = [];
+
+    /// <summary>
+    /// רשימת אותיות כוננים פנימיים/קבועים שיש להחריג מסריקת USB (למשל כונני גיבוי ייעודיים).
+    /// ברירת מחדל: I:\ ו-W:\.
+    /// </summary>
+    public List<string> ExcludedDrives { get; set; } = ["I:\\", "W:\\"];
 
     /// <summary>
     /// שם תיקיית היעד ב-USB עבור שיעורים שהועתקו (ברירת מחדל: "שיעורים שהועתקו").

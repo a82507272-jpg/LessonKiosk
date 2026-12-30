@@ -393,4 +393,66 @@ public class FolderServicesTests : IDisposable
         var treeRefreshed = await treeService.GetTreeAsync();
         Assert.Contains(treeRefreshed.SubFolders, f => f.Name == "Violin");
     }
+
+    [Fact]
+    public void NormalizePath_DoesNotStripPrefixOfSisterDirectory()
+    {
+        // Arrange
+        string lessonsRoot = @"C:\Lessons";
+        var service = new FolderPasswordService(_storageFile, lessonsRoot);
+
+        // Act
+        string exactRoot = service.NormalizePath(@"C:\Lessons");
+        string exactRootSlash = service.NormalizePath(@"C:\Lessons\");
+        string childFolder = service.NormalizePath(@"C:\Lessons\Shabbat");
+        string sisterFolder = service.NormalizePath(@"C:\Lessons_Archive\Shabbat");
+        string relativeFolder = service.NormalizePath("Shabbat/Morning");
+
+        // Assert
+        Assert.Equal(string.Empty, exactRoot);
+        Assert.Equal(string.Empty, exactRootSlash);
+        Assert.Equal("Shabbat", childFolder);
+        Assert.Equal("C:/Lessons_Archive/Shabbat", sisterFolder);
+        Assert.Equal("Shabbat/Morning", relativeFolder);
+    }
+
+    [Fact]
+    public async Task FolderPasswordService_ConcurrentAccess_IsThreadSafe()
+    {
+        // Arrange
+        var service = new FolderPasswordService(_storageFile, _lessonsDir);
+        await service.SetFolderPasswordAsync("InitialFolder", "InitialPass123!");
+
+        // Act: Run multiple readers and writers concurrently
+        var tasks = new List<Task>();
+        for (int i = 0; i < 20; i++)
+        {
+            int index = i;
+            if (index % 4 == 0)
+            {
+                tasks.Add(Task.Run(async () =>
+                {
+                    await service.SetFolderPasswordAsync($"Folder_{index}", $"Pass_{index}");
+                }));
+            }
+            else if (index % 4 == 1)
+            {
+                tasks.Add(Task.Run(async () =>
+                {
+                    await service.IsFolderProtectedAsync($"Folder_{index}");
+                }));
+            }
+            else
+            {
+                tasks.Add(Task.Run(async () =>
+                {
+                    await service.VerifyPasswordAsync("InitialFolder", "InitialPass123!");
+                }));
+            }
+        }
+
+        // Assert: all tasks should complete without throwing InvalidOperationException or data race exceptions
+        await Task.WhenAll(tasks);
+        Assert.True(await service.IsFolderProtectedAsync("InitialFolder"));
+    }
 }

@@ -57,6 +57,7 @@ export interface KioskState {
   // Config & System
   appConfig: AppDesignConfig | null
   isDevMode: boolean
+  internalDrivesActive: boolean
 
   // Actions
   init: () => () => void
@@ -85,12 +86,13 @@ export interface KioskState {
   }) => Promise<boolean>
   minimizeProgress: () => void
   restoreProgress: () => void
-  closeCopyModal: () => void
   clearCompletedJobSummary: () => void
+  setCopyDestination: (destFolder: string | null, label: string | null) => void
   resetSession: () => void
 }
 
 let isInitialized = false
+let cancelRequestedDuringPrep = false
 
 // Helper to extract relative destination path preserving direct parent folder for an individual file
 export function getRelativeDestinationForFile(file: LessonFile): string {
@@ -114,11 +116,27 @@ function getPasswordForFile(file: LessonFile, folderPasswords: Map<string, strin
   return folderPasswords.get(normRel)
 }
 
+export function isDefaultDestination(
+  destFolder?: string | null,
+  defaultName: string = 'שיעורים שהועתקו',
+): boolean {
+  if (!destFolder) return true
+  const norm = destFolder.replace(/\\/g, '/').replace(/\/+$/, '').trim()
+  if (!norm) return true
+  if (norm.toLowerCase() === defaultName.toLowerCase()) return true
+  const parts = norm.split('/').filter(Boolean)
+  if (parts.length <= 2 && parts[parts.length - 1].toLowerCase() === defaultName.toLowerCase()) {
+    return true
+  }
+  return false
+}
+
 // Helper to extract flat list of files from selected folders and direct files
-async function prepareFilesToCopy(
+export async function prepareFilesToCopy(
   selectedFolders: Map<string, FolderNode>,
   selectedFiles: Map<string, LessonFile>,
   folderPasswords: Map<string, string>,
+  isDefaultDest: boolean = true,
 ): Promise<Array<{ sourcePath: string; relativeDestinationPath?: string; folderPassword?: string }>> {
   const result: Array<{ sourcePath: string; relativeDestinationPath?: string; folderPassword?: string }> = []
 
@@ -160,9 +178,13 @@ async function prepareFilesToCopy(
   }
 
   for (const f of selectedFiles.values()) {
+    const relDest = isDefaultDest
+      ? getRelativeDestinationForFile(f)
+      : (f.fileName || (f.relativePath || '').replace(/\\/g, '/').split('/').filter(Boolean).pop() || '')
+
     result.push({
       sourcePath: f.fullPath,
-      relativeDestinationPath: getRelativeDestinationForFile(f),
+      relativeDestinationPath: relDest,
       folderPassword: getPasswordForFile(f, folderPasswords),
     })
   }
@@ -199,14 +221,23 @@ export const useKioskStore = create<KioskState>((set, get) => ({
 
   appConfig: null,
   isDevMode: false,
+  internalDrivesActive: false,
 
   init: () => {
     if (isInitialized) return () => {}
     isInitialized = true
 
-    // Initial fetch of config and drives
+    // Initial fetch of config, drives, and system info (dev mode)
     get().loadConfig()
     get().refreshDrives()
+    bridge
+      .send('getSystemInfo')
+      .then((info) => {
+        if (info && typeof info.isDevMode === 'boolean') {
+          set({ isDevMode: info.isDevMode })
+        }
+      })
+      .catch(() => {})
 
     // WebBridge Push Event listeners
     const onUsbConnected = (drive: UsbDriveInfo) => {
@@ -273,26 +304,30 @@ export const useKioskStore = create<KioskState>((set, get) => ({
       })
     }
 
-    const onCopyJobCompleted = (job: CopyJob) => {
-      const statusLower = (job?.status || '').toLowerCase()
-      const total = job?.totalFiles ?? 0
-      const completed = job?.filesCompleted ?? 0
-      const failed = total - completed
-
+    const finishJob = (summary: CompletedJobSummary) => {
       set({
         isCopying: false,
         activeJobId: null,
         isCopyModalOpen: false,
         isCopyMinimized: false,
-        lastCompletedJobSummary: {
-          status: job?.status || 'Completed',
-          copyMode: get().copyMode,
-          filesCompleted: completed,
-          filesFailed: Math.max(0, failed),
-          totalFiles: total,
-          destLabel: get().currentCopyDestLabel || 'שיעורים שהועתקו',
-          errorMessage: statusLower === 'faulted' ? 'שגיאה בהעתקת קבצים' : undefined,
-        },
+        lastCompletedJobSummary: summary,
+      })
+    }
+
+    const onCopyJobCompleted = (job: CopyJob) => {
+      const statusLower = (job?.status || '').toLowerCase()
+      const total = job?.totalFiles ?? 0
+      const completed = job?.filesCompleted ?? 0
+      const failed = job?.filesFailed ?? 0
+
+      finishJob({
+        status: job?.status || 'Completed',
+        copyMode: get().copyMode,
+        filesCompleted: completed,
+        filesFailed: Math.max(0, failed),
+        totalFiles: total,
+        destLabel: get().currentCopyDestLabel || 'שיעורים שהועתקו',
+        errorMessage: statusLower === 'faulted' ? 'שגיאה בהעתקת קבצים' : undefined,
       })
 
       // Refresh drives after copy to reflect updated free space
@@ -300,7 +335,7 @@ export const useKioskStore = create<KioskState>((set, get) => ({
     }
 
     const onDevToggled = (data: { enabled: boolean }) => {
-      set({ isDevMode: data.enabled })
+      set({ internalDrivesActive: data.enabled })
       get().refreshDrives()
     }
 
@@ -426,7 +461,7 @@ export const useKioskStore = create<KioskState>((set, get) => ({
       const res = await bridge.send('devToggleInternalDrives')
       if (res && res.drives) {
         set({
-          isDevMode: res.enabled,
+          internalDrivesActive: res.enabled,
           connectedDrives: res.drives,
           selectedDrive: res.drives[0] || null,
         })
@@ -443,16 +478,26 @@ export const useKioskStore = create<KioskState>((set, get) => ({
     const { selectedDrive, selectedFiles, selectedFolders, folderPasswords } = get()
     if (!selectedDrive) return false
 
-    const filesToCopy = await prepareFilesToCopy(selectedFolders, selectedFiles, folderPasswords)
+    cancelRequestedDuringPrep = false
+
+    const destinationFolder = destFolder ?? get().currentCopyDestFolder ?? undefined
+    const label = folderLabel ?? get().currentCopyDestLabel ?? 'שיעורים שהועתקו'
+    const defaultFolderName = get().appConfig?.destinationFolderName || 'שיעורים שהועתקו'
+    const isDefault = isDefaultDestination(destinationFolder, defaultFolderName)
+
+    const filesToCopy = await prepareFilesToCopy(selectedFolders, selectedFiles, folderPasswords, isDefault)
     if (filesToCopy.length === 0) return false
+
+    // If user cancelled while prepareFilesToCopy was executing
+    if (cancelRequestedDuringPrep) {
+      cancelRequestedDuringPrep = false
+      return false
+    }
 
     const passwordsRecord: Record<string, string> = {}
     folderPasswords.forEach((v, k) => {
       passwordsRecord[k] = v
     })
-
-    const destinationFolder = destFolder ?? get().currentCopyDestFolder ?? undefined
-    const label = folderLabel ?? get().currentCopyDestLabel ?? 'שיעורים שהועתקו'
 
     // Set copying state & open progress modal
     set({
@@ -489,6 +534,27 @@ export const useKioskStore = create<KioskState>((set, get) => ({
         folderPasswords: passwordsRecord,
       })
 
+      // If user cancelled in the short window right before startCopy returned
+      if (cancelRequestedDuringPrep) {
+        cancelRequestedDuringPrep = false
+        bridge.send('cancelCopy', { jobId: job.jobId }).catch(() => {})
+        set({
+          isCopying: false,
+          activeJobId: null,
+          isCopyModalOpen: false,
+          isCopyMinimized: false,
+          lastCompletedJobSummary: {
+            status: 'Cancelled',
+            copyMode: 'download',
+            filesCompleted: 0,
+            filesFailed: 0,
+            totalFiles: filesToCopy.length,
+            destLabel: label,
+          },
+        })
+        return false
+      }
+
       set({ activeJobId: job.jobId })
       // Clear selection so student can continue browsing
       get().clearSelection()
@@ -522,10 +588,12 @@ export const useKioskStore = create<KioskState>((set, get) => ({
     } = get()
     if (!selectedDrive || !activeJobId) return false
 
-    const filesToCopy = await prepareFilesToCopy(selectedFolders, selectedFiles, folderPasswords)
-    if (filesToCopy.length === 0) return false
-
     const targetDest = destFolder !== undefined ? destFolder : (currentCopyDestFolder || undefined)
+    const defaultFolderName = get().appConfig?.destinationFolderName || 'שיעורים שהועתקו'
+    const isDefault = isDefaultDestination(targetDest, defaultFolderName)
+
+    const filesToCopy = await prepareFilesToCopy(selectedFolders, selectedFiles, folderPasswords, isDefault)
+    if (filesToCopy.length === 0) return false
 
     try {
       await bridge.send('appendCopy', {
@@ -552,6 +620,7 @@ export const useKioskStore = create<KioskState>((set, get) => ({
   },
 
   cancelCopy: async () => {
+    cancelRequestedDuringPrep = true
     const jobId = get().activeJobId
     if (!jobId) {
       set({
@@ -664,8 +733,9 @@ export const useKioskStore = create<KioskState>((set, get) => ({
 
   minimizeProgress: () => set({ isCopyModalOpen: false, isCopyMinimized: true }),
   restoreProgress: () => set({ isCopyModalOpen: true, isCopyMinimized: false }),
-  closeCopyModal: () => set({ isCopyModalOpen: false }),
   clearCompletedJobSummary: () => set({ lastCompletedJobSummary: null }),
+  setCopyDestination: (destFolder, label) =>
+    set({ currentCopyDestFolder: destFolder, currentCopyDestLabel: label }),
 
   resetSession: () => {
     set({
@@ -679,6 +749,9 @@ export const useKioskStore = create<KioskState>((set, get) => ({
       folderPasswords: new Map(),
       isCopyModalOpen: false,
       targetFolderOnCopyView: null,
+      currentCopyDestFolder: null,
+      currentCopyDestLabel: null,
+      activeCopyFilePaths: new Set(),
     })
   },
 }))
