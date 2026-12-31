@@ -37,8 +37,18 @@ public record PriEtzChaimImportResult(
     DateTimeOffset? LastUpdatedUtc,
     string? Error = null);
 
+public record PriEtzChaimImportProgress(
+    string Phase,
+    int ProcessedFiles,
+    int TotalFiles,
+    long ProcessedBytes,
+    long TotalBytes,
+    string CurrentItem,
+    int Percent);
+
 public interface IPriEtzChaimService
 {
+    event EventHandler<PriEtzChaimImportProgress>? ImportProgressChanged;
     string RootDirectory { get; }
     void RecoverIfNeeded();
     PriEtzChaimStatus GetStatus();

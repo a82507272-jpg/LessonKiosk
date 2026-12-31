@@ -147,4 +147,31 @@ public class PriEtzChaimServiceTests : IDisposable
         var afterFolder = Assert.Single(after.Folders);
         Assert.Equal(50, afterFolder.TotalSizeBytes);
     }
+
+    [Fact]
+    public async Task ImportFromFolderAsync_EmitsProgressForCopyingAndDeletingPhases()
+    {
+        // Seed old live repository files
+        string oldDir = Path.Combine(_rootDir, "ישן 11111111");
+        Directory.CreateDirectory(oldDir);
+        File.WriteAllBytes(Path.Combine(oldDir, "old1.pdf"), new byte[100]);
+        File.WriteAllBytes(Path.Combine(oldDir, "old2.docx"), new byte[150]);
+
+        // Prepare new import source
+        string src = Path.Combine(_tempDir, "ProgressImport");
+        string newDir = Path.Combine(src, "חדש 22222222");
+        Directory.CreateDirectory(newDir);
+        File.WriteAllBytes(Path.Combine(newDir, "new1.pdf"), new byte[200]);
+
+        var events = new List<PriEtzChaimImportProgress>();
+        _service.ImportProgressChanged += (_, p) => events.Add(p);
+
+        var result = await _service.ImportFromFolderAsync(src);
+        Assert.True(result.Success);
+
+        Assert.Contains(events, e => e.Phase == "copying" && e.TotalFiles == 1);
+        Assert.Contains(events, e => e.Phase == "deleting" && e.TotalFiles == 2);
+        Assert.Equal("completed", events.Last().Phase);
+        Assert.Equal(100, events.Last().Percent);
+    }
 }

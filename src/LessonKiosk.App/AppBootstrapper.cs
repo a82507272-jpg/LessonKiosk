@@ -268,7 +268,8 @@ public static class AppBootstrapper
             sp.GetService<ILockdownProvider>(),
             sp.GetRequiredService<IAdminPasswordService>(),
             sp.GetService<IFolderTreeService>(),
-            pendingDir));
+            pendingDir,
+            sp.GetService<IPriEtzChaimService>()));
 
         return services.BuildServiceProvider();
     }

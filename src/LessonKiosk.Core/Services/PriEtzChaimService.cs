@@ -25,6 +25,8 @@ public class PriEtzChaimService : IPriEtzChaimService
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Dictionary<string, long>> _studentFolderSizes =
         new(StringComparer.OrdinalIgnoreCase);
 
+    public event EventHandler<PriEtzChaimImportProgress>? ImportProgressChanged;
+
     public string RootDirectory => _rootDir;
 
     private string StagingDirectory => _rootDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + ".staging";
@@ -253,9 +255,12 @@ public class PriEtzChaimService : IPriEtzChaimService
 
             Directory.CreateDirectory(StagingDirectory);
 
-            await Task.Run(() => CopyFilteredDirectoryRecursive(fullSource, StagingDirectory, cancellationToken), cancellationToken);
+            var copyState = new ImportCopyState(preview.TotalFileCount, preview.TotalBytes);
+            await Task.Run(() => CopyFilteredDirectoryRecursive(fullSource, StagingDirectory, copyState, cancellationToken), cancellationToken);
+            EmitProgress("copying", copyState.ProcessedFiles, copyState.TotalFiles, copyState.ProcessedBytes, copyState.TotalBytes, string.Empty, 100);
 
             // Atomic swap with short retry for AV/Defender locks and rollback on failure.
+            EmitProgress("swapping", 0, 1, 0, 0, "מחליף מאגר...", 0);
             bool movedLiveToOld = false;
             try
             {
@@ -292,12 +297,15 @@ public class PriEtzChaimService : IPriEtzChaimService
             }
 
             if (Directory.Exists(OldDirectory))
-                TryDeleteDirectory(OldDirectory);
+            {
+                await Task.Run(() => DeleteDirectoryWithProgress(OldDirectory, cancellationToken), cancellationToken);
+            }
 
             _studentFolderSizes.Clear();
 
             var updatedAt = DateTimeOffset.UtcNow;
             WriteLastUpdatedUtc(updatedAt);
+            EmitProgress("completed", preview.TotalFileCount, preview.TotalFileCount, preview.TotalBytes, preview.TotalBytes, string.Empty, 100);
 
             _ = _logService?.WriteLogAsync(new LogEntry
             {
@@ -577,22 +585,101 @@ public class PriEtzChaimService : IPriEtzChaimService
         }
     }
 
-    private static void CopyFilteredDirectoryRecursive(string sourceDir, string destDir, CancellationToken cancellationToken)
+    private void CopyFilteredDirectoryRecursive(string sourceDir, string destDir, ImportCopyState state, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(destDir);
 
         foreach (var file in EnumerateSafeDocumentFiles(sourceDir))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            string destFile = Path.Combine(destDir, Path.GetFileName(file));
+            string fileName = Path.GetFileName(file);
+            string destFile = Path.Combine(destDir, fileName);
+            long fileLen = 0;
+            try { fileLen = new FileInfo(file).Length; } catch { }
             File.Copy(file, destFile, overwrite: true);
+
+            state.ProcessedFiles++;
+            state.ProcessedBytes += fileLen;
+            if (state.ShouldEmit())
+            {
+                int pct = state.TotalBytes > 0
+                    ? (int)Math.Clamp(state.ProcessedBytes * 100 / state.TotalBytes, 0, 100)
+                    : (state.TotalFiles > 0 ? (int)Math.Clamp(state.ProcessedFiles * 100 / state.TotalFiles, 0, 100) : 100);
+                EmitProgress("copying", state.ProcessedFiles, state.TotalFiles, state.ProcessedBytes, state.TotalBytes, fileName, pct);
+            }
         }
 
         foreach (var sub in EnumerateSafeDirectories(sourceDir))
         {
             cancellationToken.ThrowIfCancellationRequested();
             string destSub = Path.Combine(destDir, Path.GetFileName(sub));
-            CopyFilteredDirectoryRecursive(sub, destSub, cancellationToken);
+            CopyFilteredDirectoryRecursive(sub, destSub, state, cancellationToken);
+        }
+    }
+
+    private void DeleteDirectoryWithProgress(string path, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (!Directory.Exists(path)) return;
+            var allFiles = Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories).ToList();
+            int total = allFiles.Count;
+            int deleted = 0;
+            var lastEmit = DateTime.UtcNow;
+
+            EmitProgress("deleting", 0, total, 0, 0, string.Empty, total == 0 ? 100 : 0);
+
+            foreach (var file in allFiles)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string name = Path.GetFileName(file);
+                try { File.Delete(file); } catch { }
+                deleted++;
+
+                var now = DateTime.UtcNow;
+                if (deleted == total || (now - lastEmit).TotalMilliseconds >= 80)
+                {
+                    lastEmit = now;
+                    int pct = total > 0 ? (int)Math.Clamp(deleted * 100 / total, 0, 100) : 100;
+                    EmitProgress("deleting", deleted, total, 0, 0, name, pct);
+                }
+            }
+        }
+        catch { }
+        finally
+        {
+            TryDeleteDirectory(path);
+        }
+    }
+
+    private void EmitProgress(string phase, int processedFiles, int totalFiles, long processedBytes, long totalBytes, string currentItem, int percent)
+    {
+        try
+        {
+            ImportProgressChanged?.Invoke(
+                this,
+                new PriEtzChaimImportProgress(phase, processedFiles, totalFiles, processedBytes, totalBytes, currentItem, percent));
+        }
+        catch { }
+    }
+
+    private sealed class ImportCopyState(int totalFiles, long totalBytes)
+    {
+        public int TotalFiles { get; } = totalFiles;
+        public long TotalBytes { get; } = totalBytes;
+        public int ProcessedFiles { get; set; }
+        public long ProcessedBytes { get; set; }
+        private DateTime _lastEmitUtc = DateTime.MinValue;
+
+        public bool ShouldEmit()
+        {
+            var now = DateTime.UtcNow;
+            if (ProcessedFiles == TotalFiles || (now - _lastEmitUtc).TotalMilliseconds >= 80)
+            {
+                _lastEmitUtc = now;
+                return true;
+            }
+            return false;
         }
     }
 

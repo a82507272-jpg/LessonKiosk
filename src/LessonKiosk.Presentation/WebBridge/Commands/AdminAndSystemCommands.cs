@@ -304,7 +304,7 @@ public class GetSystemInfoCommand : IWebCommand
         {
             machineName = Environment.MachineName,
             osVersion,
-            appVersion = "3.0.0",
+            appVersion = "3.1.0",
             isDevMode = _isDevMode,
             adminRole,
             hasPriEtzChaimPassword

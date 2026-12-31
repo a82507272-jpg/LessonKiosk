@@ -247,7 +247,7 @@ public class WebBridgeTests : IDisposable
         var data = root.GetProperty("data");
         Assert.True(data.TryGetProperty("machineName", out var m) && !string.IsNullOrEmpty(m.GetString()));
         Assert.True(data.TryGetProperty("osVersion", out var o) && !string.IsNullOrEmpty(o.GetString()));
-        Assert.True(data.TryGetProperty("appVersion", out var a) && a.GetString() == "3.0.0");
+        Assert.True(data.TryGetProperty("appVersion", out var a) && a.GetString() == "3.1.0");
     }
 
     [Fact]

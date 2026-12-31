@@ -32,7 +32,8 @@ public partial class MainWindow : Window, IDisposable
         ILockdownProvider? lockdownProvider = null,
         IAdminPasswordService? adminPasswordService = null,
         IFolderTreeService? folderTreeService = null,
-        string? pendingDirectory = null)
+        string? pendingDirectory = null,
+        IPriEtzChaimService? priEtzChaimService = null)
     {
         InitializeComponent();
 
@@ -52,7 +53,8 @@ public partial class MainWindow : Window, IDisposable
             folderTreeService,
             pendingDirectory,
             onEmergencyExit: OpenEmergencyExitDialog,
-            onDevToggleDrives: ToggleInternalDrives);
+            onDevToggleDrives: ToggleInternalDrives,
+            priEtzChaimService: priEtzChaimService);
 
         _adminExitGate.EmergencyExitTriggered += (_, _) => OpenEmergencyExitDialog();
 

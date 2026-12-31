@@ -32,6 +32,7 @@ public class WebViewHost : IDisposable
     private readonly IFileCopyService _copyService;
     private readonly ILogService? _logService;
     private readonly IFolderTreeService? _folderTreeService;
+    private readonly IPriEtzChaimService? _priEtzChaimService;
     private readonly string _uiRootPath;
     private readonly string _pendingDirectory;
 
@@ -63,7 +64,8 @@ public class WebViewHost : IDisposable
         string? pendingDirectory = null,
         Action? onEmergencyExit = null,
         Action? onDevToggleDrives = null,
-        Action? onFatalProcessExit = null)
+        Action? onFatalProcessExit = null,
+        IPriEtzChaimService? priEtzChaimService = null)
     {
         _webView = webView ?? throw new ArgumentNullException(nameof(webView));
         _router = router ?? throw new ArgumentNullException(nameof(router));
@@ -72,6 +74,7 @@ public class WebViewHost : IDisposable
         _copyService = copyService ?? throw new ArgumentNullException(nameof(copyService));
         _logService = logService;
         _folderTreeService = folderTreeService;
+        _priEtzChaimService = priEtzChaimService;
         _onEmergencyExit = onEmergencyExit;
         _onDevToggleDrives = onDevToggleDrives;
         _onFatalProcessExit = onFatalProcessExit;
@@ -558,6 +561,11 @@ public class WebViewHost : IDisposable
             _folderTreeService.FolderTreeChanged += OnFolderTreeChanged;
         }
 
+        if (_priEtzChaimService != null)
+        {
+            _priEtzChaimService.ImportProgressChanged += OnPriEtzChaimImportProgressChanged;
+        }
+
         _adminExitGate.SecretComboTriggered += OnAdminSecretComboTriggered;
         _adminExitGate.AdminAccessGranted += OnAdminAccessGranted;
         _adminExitGate.AdminAccessDenied += OnAdminAccessDenied;
@@ -578,6 +586,11 @@ public class WebViewHost : IDisposable
             _folderTreeService.FolderTreeChanged -= OnFolderTreeChanged;
         }
 
+        if (_priEtzChaimService != null)
+        {
+            _priEtzChaimService.ImportProgressChanged -= OnPriEtzChaimImportProgressChanged;
+        }
+
         _adminExitGate.SecretComboTriggered -= OnAdminSecretComboTriggered;
         _adminExitGate.AdminAccessGranted -= OnAdminAccessGranted;
         _adminExitGate.AdminAccessDenied -= OnAdminAccessDenied;
@@ -592,6 +605,8 @@ public class WebViewHost : IDisposable
     private void OnCopyJobCompleted(object? sender, CopyJob job) => PostEventToWeb("copyJobCompleted", job);
 
     private void OnFolderTreeChanged(object? sender, EventArgs e) => PostEventToWeb("folderTreeChanged");
+    private void OnPriEtzChaimImportProgressChanged(object? sender, PriEtzChaimImportProgress progress) =>
+        PostEventToWeb("priEtzChaimImportProgress", progress);
 
     private void OnAdminSecretComboTriggered(object? sender, EventArgs e) => PostEventToWeb("adminSecretComboTriggered");
     private void OnAdminAccessGranted(object? sender, EventArgs e)

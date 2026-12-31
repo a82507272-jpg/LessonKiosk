@@ -10,10 +10,12 @@ import {
   Upload,
 } from 'lucide-react'
 import { bridge } from '@/bridge/WebBridgeClient'
+import type { PriEtzChaimImportProgress } from '@/bridge/bridgeTypes'
 import { useAdminStore } from '@/admin/store/useAdminStore'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { Progress } from '@/components/ui/progress'
 import { formatFullHebrewDate, formatRelativeElapsedHebrew } from '@/components/StatusBar/hebrewDate'
 import { formatHebrewSize } from '@/lib/utils'
 
@@ -50,11 +52,22 @@ export function PriEtzChaimImportPane() {
   const [previewError, setPreviewError] = React.useState<string | null>(null)
   const [isLoadingPreview, setIsLoadingPreview] = React.useState<boolean>(false)
   const [importMessage, setImportMessage] = React.useState<{ ok: boolean; text: string } | null>(null)
+  const [importProgress, setImportProgress] = React.useState<PriEtzChaimImportProgress | null>(null)
   const [nowMs, setNowMs] = React.useState<number>(() => Date.now())
 
   React.useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 1000)
     return () => clearInterval(id)
+  }, [])
+
+  React.useEffect(() => {
+    const onProgress = (p: PriEtzChaimImportProgress) => {
+      setImportProgress(p)
+    }
+    bridge.on('priEtzChaimImportProgress', onProgress)
+    return () => {
+      bridge.off('priEtzChaimImportProgress', onProgress)
+    }
   }, [])
 
   const loadStatus = React.useCallback(async () => {
@@ -128,6 +141,15 @@ export function PriEtzChaimImportPane() {
     if (!browsePath || !preview || preview.validStudentCount === 0) return
     setIsImporting(true)
     setImportMessage(null)
+    setImportProgress({
+      phase: 'copying',
+      processedFiles: 0,
+      totalFiles: preview.totalFileCount,
+      processedBytes: 0,
+      totalBytes: preview.totalBytes,
+      currentItem: '',
+      percent: 0,
+    })
     try {
       const res = await bridge.send('priEtzChaimImportFolder', { sourceFolderPath: browsePath })
       if (res.success) {
@@ -147,6 +169,7 @@ export function PriEtzChaimImportPane() {
       })
     } finally {
       setIsImporting(false)
+      setImportProgress(null)
     }
   }
 
@@ -376,6 +399,41 @@ export function PriEtzChaimImportPane() {
                 <Upload className="h-4 w-4" />
                 <span>{isImporting ? 'מייבא ומחליף מאגר...' : 'בצע החלפה מלאה של המאגר'}</span>
               </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {isImporting && importProgress && (
+        <Card data-testid="pec-import-progress">
+          <CardContent className="p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-sm font-bold">
+              <span>
+                {importProgress.phase === 'deleting'
+                  ? 'מוחק קבצים ישנים...'
+                  : importProgress.phase === 'swapping'
+                    ? 'מחליף מאגר...'
+                    : importProgress.phase === 'completed'
+                      ? 'הייבוא הושלם'
+                      : 'מעתיק קבצים חדשים...'}
+              </span>
+              <span className="tabular-nums text-primary">{importProgress.percent}%</span>
+            </div>
+            <Progress value={importProgress.percent} className="h-3" />
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span className="tabular-nums">
+                {importProgress.phase === 'swapping'
+                  ? 'מבצע החלפה אטומית...'
+                  : `${importProgress.processedFiles} מתוך ${importProgress.totalFiles} קבצים`}
+                {importProgress.phase === 'copying' && importProgress.totalBytes > 0
+                  ? ` (${formatMb(importProgress.processedBytes)} / ${formatMb(importProgress.totalBytes)})`
+                  : ''}
+              </span>
+              {importProgress.currentItem && (
+                <span className="truncate max-w-xs" title={importProgress.currentItem}>
+                  {importProgress.currentItem}
+                </span>
+              )}
             </div>
           </CardContent>
         </Card>

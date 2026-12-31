@@ -466,7 +466,17 @@ export interface CommandReturns {
 
 export type ActionName = keyof CommandPayloads
 
-// --- 11 Push Event Types Map ---
+export interface PriEtzChaimImportProgress {
+  phase: 'copying' | 'swapping' | 'deleting' | 'completed'
+  processedFiles: number
+  totalFiles: number
+  processedBytes: number
+  totalBytes: number
+  currentItem: string
+  percent: number
+}
+
+// --- 12 Push Event Types Map ---
 export interface EventPayloads {
   usbConnected: UsbDriveInfo
   usbDisconnected: { driveLetter: string }
@@ -479,6 +489,7 @@ export interface EventPayloads {
   adminAccessDenied: { reason: string }
   returnedToKiosk: null
   devInternalDrivesToggled: { enabled: boolean }
+  priEtzChaimImportProgress: PriEtzChaimImportProgress
 }
 
 export type EventName = keyof EventPayloads

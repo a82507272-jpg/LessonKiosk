@@ -21,6 +21,10 @@ export class BridgeError extends Error {
 
 type EventHandler<T> = (data: T) => void
 
+const VERY_LONG_TIMEOUT_ACTIONS: ReadonlySet<ActionName> = new Set([
+  'priEtzChaimImportFolder',
+])
+
 const LONG_TIMEOUT_ACTIONS: ReadonlySet<ActionName> = new Set([
   'getFolderTree',
   'searchFolderTree',
@@ -29,7 +33,6 @@ const LONG_TIMEOUT_ACTIONS: ReadonlySet<ActionName> = new Set([
   'approveRequest',
   'pickFolder',
   'pickAnnouncementFile',
-  'priEtzChaimImportFolder',
   'priEtzChaimPreviewImport',
   'priEtzChaimGetFolderFiles',
 ])
@@ -114,7 +117,11 @@ export class WebBridgeClient {
     }
 
     const id = `req_${++this.reqCounter}_${Date.now()}`
-    const timeoutMs = LONG_TIMEOUT_ACTIONS.has(action) ? 180_000 : 30_000
+    const timeoutMs = VERY_LONG_TIMEOUT_ACTIONS.has(action)
+      ? 3_600_000
+      : LONG_TIMEOUT_ACTIONS.has(action)
+        ? 180_000
+        : 30_000
 
     return new Promise<CommandReturns[A]>((resolve, reject) => {
       const timer = setTimeout(() => {
