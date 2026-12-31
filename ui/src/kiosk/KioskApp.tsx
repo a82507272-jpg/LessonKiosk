@@ -9,7 +9,7 @@ import {
   OnScreenKeyboard,
   PinPadModal,
 } from '@/components'
-import { IdleView, MainView, CopyView, RequestView } from '@/kiosk/views'
+import { IdleView, MainView, CopyView, RequestView, PriEtzChaimView } from '@/kiosk/views'
 import {
   CopyProgressModal,
   FloatingCopyWidget,
@@ -35,6 +35,7 @@ export function KioskApp() {
     clearCompletedJobSummary,
     unlockFolder,
     resetSession,
+    setPriEtzChaimStudent,
   } = useKioskStore()
 
   // Initialize store and bridge event listeners
@@ -68,10 +69,26 @@ export function KioskApp() {
     onTimeout: handleInactivityTimeout,
   })
 
-  // PIN Modal state: Folder vs Admin vs Request
-  const [pinModalMode, setPinModalMode] = React.useState<'folder' | 'admin' | 'request' | null>(null)
+  // PIN Modal state: Folder vs Admin vs Request vs Pri Etz Chaim
+  const [pinModalMode, setPinModalMode] = React.useState<'folder' | 'admin' | 'request' | 'priEtzChaim' | null>(null)
   const [pendingFolder, setPendingFolder] = React.useState<FolderNode | null>(null)
   const [pinError, setPinError] = React.useState<string | null>(null)
+  const [pecEmptyNotice, setPecEmptyNotice] = React.useState<boolean>(false)
+
+  const handlePriEtzChaimTrigger = React.useCallback(async () => {
+    try {
+      const status = await bridge.send('priEtzChaimGetStatus')
+      if (!status?.hasData) {
+        setPecEmptyNotice(true)
+        return
+      }
+      setPendingFolder(null)
+      setPinError(null)
+      setPinModalMode('priEtzChaim')
+    } catch {
+      setPecEmptyNotice(true)
+    }
+  }, [])
 
   const handleFolderPasswordRequired = async (folder: FolderNode): Promise<boolean> => {
     setPendingFolder(folder)
@@ -142,9 +159,11 @@ export function KioskApp() {
         })
 
         if (res && res.isValid) {
-          unlockFolder(pendingFolder.relativePath, pin)
+          const targetPath = pendingFolder.relativePath
+          unlockFolder(targetPath, pin)
           setPinModalMode(null)
           setPendingFolder(null)
+          switchView('copy', targetPath)
         } else {
           setPinError('קוד אחראי שגוי!')
         }
@@ -163,6 +182,25 @@ export function KioskApp() {
         }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : 'שגיאה באימות קוד אחראי'
+        setPinError(msg)
+      }
+    } else if (pinModalMode === 'priEtzChaim') {
+      try {
+        const res = await bridge.send('priEtzChaimLookupById', { id: pin })
+        if (res && res.found && res.normalizedId) {
+          setPriEtzChaimStudent({
+            id: res.normalizedId,
+            displayName: res.displayName || 'תלמיד',
+            lastUpdatedUtc: res.lastUpdatedUtc,
+          })
+          setPinModalMode(null)
+          setPinError(null)
+          switchView('priEtzChaim')
+        } else {
+          setPinError(res?.error || 'לא נמצאה תיקייה למספר זה.')
+        }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'שגיאה באיתור תיקייה'
         setPinError(msg)
       }
     } else if (pinModalMode === 'admin') {
@@ -193,6 +231,7 @@ export function KioskApp() {
           {currentView === 'main' && (
             <MainView
               onRequestTrigger={handleRequestTrigger}
+              onPriEtzChaimTrigger={handlePriEtzChaimTrigger}
               onAdminTrigger={handleAdminTrigger}
             />
           )}
@@ -202,6 +241,8 @@ export function KioskApp() {
           )}
 
           {currentView === 'request' && <RequestView />}
+
+          {currentView === 'priEtzChaim' && <PriEtzChaimView />}
         </div>
 
         {/* Global Floating Copy Widget (when minimized) */}
@@ -249,7 +290,7 @@ export function KioskApp() {
         {/* Touch On-Screen Keyboard */}
         <OnScreenKeyboard />
 
-        {/* PIN Pad Dialog (Folder Unlock / Admin Login / Request Auth) */}
+        {/* PIN Pad Dialog (Folder Unlock / Admin Login / Request Auth / Pri Etz Chaim ID) */}
         <PinPadModal
           open={pinModalMode !== null}
           title={
@@ -257,17 +298,29 @@ export function KioskApp() {
               ? '🔒 כניסת מנהל מערכת'
               : pinModalMode === 'request'
                 ? '🔒 בקשת הוספת שיעור - אימות קוד אחראי'
-                : '🔒 תיקייה מוגנת - קוד אחראי'
+                : pinModalMode === 'priEtzChaim'
+                  ? 'פרי עץ חיים - הזדהות'
+                  : '🔒 תיקייה מוגנת - קוד אחראי'
           }
           subtitle={
             pinModalMode === 'admin'
               ? 'הזן סיסמת מנהל לפתיחת לוח הבקרה'
               : pinModalMode === 'request'
                 ? 'הזן קוד אחראי לפתיחת טופס הבקשה'
-                : pendingFolder
-                  ? `הזן קוד אחראי לצפייה בתיקייה '${pendingFolder.name}'`
-                  : 'הזן קוד אחראי'
+                : pinModalMode === 'priEtzChaim'
+                  ? 'הזן מספר ת.ז. או מספר דרכון לפתיחת התיקייה שלך'
+                  : pendingFolder
+                    ? `הזן קוד אחראי לצפייה בתיקייה '${pendingFolder.name}'`
+                    : 'הזן קוד אחראי'
           }
+          placeholder={pinModalMode === 'priEtzChaim' ? 'מספר ת.ז. / דרכון' : '••••'}
+          mask={pinModalMode !== 'priEtzChaim'}
+          inputDir={pinModalMode === 'priEtzChaim' ? 'ltr' : undefined}
+          maxLength={pinModalMode === 'priEtzChaim' ? 12 : 20}
+          emptyErrorMessage={
+            pinModalMode === 'priEtzChaim' ? 'אנא הזן מספר ת.ז. או דרכון' : 'אנא הזן סיסמה'
+          }
+          allowAlphanumericKeyboard={pinModalMode === 'priEtzChaim'}
           error={pinError}
           onSubmit={handlePinSubmit}
           onCancel={() => {
@@ -276,6 +329,32 @@ export function KioskApp() {
             setPinError(null)
           }}
         />
+
+        {/* Friendly notice when Pri Etz Chaim has no imported data */}
+        {pecEmptyNotice && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+            dir="rtl"
+            onClick={() => setPecEmptyNotice(false)}
+          >
+            <div
+              className="max-w-md w-full rounded-2xl bg-white border-2 border-amber-300 p-6 text-center shadow-2xl space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h3 className="text-xl font-bold text-slate-900">פרי עץ חיים</h3>
+              <p className="text-sm text-slate-600">
+                טרם הועלו קבצי פרי עץ חיים לעמדה. יש לפנות לאחראי לייבוא הקבצים.
+              </p>
+              <button
+                type="button"
+                onClick={() => setPecEmptyNotice(false)}
+                className="w-full h-11 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm cursor-pointer"
+              >
+                הבנתי
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </KeyboardProvider>
   )

@@ -9,26 +9,34 @@ import {
   Search,
   FolderDown,
   UploadCloud,
+  FileText,
   HardDrive,
   Folder,
   FileAudio,
   X,
   ArrowRight,
 } from 'lucide-react'
-import { formatDriveOptionLabel } from '@/lib/utils'
+import { formatDriveOptionLabel, localizeSizeUnits } from '@/lib/utils'
+import { PriEtzChaimLastUpdated } from '@/kiosk/components/PriEtzChaimLastUpdated'
 
 export interface MainViewProps {
   onRequestTrigger?: () => void
+  onPriEtzChaimTrigger?: () => void
   onAdminTrigger?: () => void
 }
 
-export const MainView: React.FC<MainViewProps> = ({ onRequestTrigger, onAdminTrigger }) => {
+export const MainView: React.FC<MainViewProps> = ({
+  onRequestTrigger,
+  onPriEtzChaimTrigger,
+  onAdminTrigger,
+}) => {
   const {
     connectedDrives,
     selectedDrive,
     setSelectedDrive,
     switchView,
     appConfig,
+    priEtzChaimLastUpdatedUtc,
     setSelectedItems,
   } = useKioskStore()
 
@@ -176,7 +184,7 @@ export const MainView: React.FC<MainViewProps> = ({ onRequestTrigger, onAdminTri
                 {selectedDrive.volumeLabel || selectedDrive.displayName || selectedDrive.driveLetter}
               </span>
               <span className="text-[10px] sm:text-[11px] text-slate-400 font-medium block">
-                פנוי: {selectedDrive.formattedAvailableSpace || '0 MB'}
+                פנוי: {localizeSizeUnits(selectedDrive.formattedAvailableSpace || '0 מ"ב')}
               </span>
             </div>
 
@@ -304,7 +312,7 @@ export const MainView: React.FC<MainViewProps> = ({ onRequestTrigger, onAdminTri
                               {file.fileName}
                             </span>
                             <span className="text-xs text-slate-400">
-                              {file.formattedDuration || '--'} | {file.formattedSize || ''}
+                              {file.formattedDuration || '--'} | {localizeSizeUnits(file.formattedSize || '')}
                             </span>
                           </div>
                         </div>
@@ -321,8 +329,8 @@ export const MainView: React.FC<MainViewProps> = ({ onRequestTrigger, onAdminTri
         )}
       </div>
 
-      {/* 2 Primary Action Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 max-w-4xl w-full mx-auto my-auto">
+      {/* 3 Primary Action Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 max-w-6xl w-full mx-auto my-auto">
         {/* Card 1: Copy Lessons */}
         <Card
           id="card-action-copy"
@@ -379,6 +387,37 @@ export const MainView: React.FC<MainViewProps> = ({ onRequestTrigger, onAdminTri
 
           <div className="pt-3 sm:pt-4 flex items-center justify-end text-xs sm:text-sm font-bold text-emerald-600 gap-1">
             <span>פתיחת טופס הגשה</span>
+            <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+          </div>
+        </Card>
+
+        {/* Card 3: Pri Etz Chaim */}
+        <Card
+          id="card-action-pri-etz-chaim"
+          onClick={() => onPriEtzChaimTrigger?.()}
+          className="cursor-pointer border-2 border-slate-200/80 hover:border-amber-500 shadow-md hover:shadow-xl transition-all rounded-3xl p-4 sm:p-6 bg-white group select-none flex flex-col justify-between min-h-[180px] sm:min-h-[220px]"
+        >
+          <CardContent className="p-0 space-y-3 sm:space-y-4">
+            <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center group-hover:scale-105 group-hover:bg-amber-600 group-hover:text-white transition-all shadow-md">
+              <FileText className="w-7 h-7 sm:w-9 sm:h-9" />
+            </div>
+
+            <div>
+              <h2 className="text-xl sm:text-2xl font-bold text-slate-900 group-hover:text-amber-700 transition-colors">
+                פרי עץ חיים
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500 font-medium mt-1 leading-relaxed">
+                הורדת קובצי Word ו-PDF להגהה לפי מספר ת.ז. או מספר דרכון לתיקייה ייעודית ב-USB
+              </p>
+              <PriEtzChaimLastUpdated
+                lastUpdatedUtc={priEtzChaimLastUpdatedUtc}
+                variant="card"
+              />
+            </div>
+          </CardContent>
+
+          <div className="pt-3 sm:pt-4 flex items-center justify-end text-xs sm:text-sm font-bold text-amber-600 gap-1">
+            <span>כניסה להורדת מסמכים</span>
             <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
           </div>
         </Card>

@@ -274,7 +274,7 @@ export function RequestsPane() {
 
                         {/* File Size */}
                         <TableCell className="font-mono text-xs text-muted-foreground">
-                          {mb} MB
+                          {mb} מ&quot;ב
                         </TableCell>
 
                         {/* Target Folder */}

@@ -9,7 +9,13 @@ import type {
   AppDesignConfig,
 } from '@/bridge/bridgeTypes'
 
-export type KioskView = 'idle' | 'main' | 'copy' | 'request'
+export type KioskView = 'idle' | 'main' | 'copy' | 'request' | 'priEtzChaim'
+
+export interface PriEtzChaimStudent {
+  id: string
+  displayName: string
+  lastUpdatedUtc?: string | null
+}
 
 export interface CompletedJobSummary {
   status: string
@@ -29,6 +35,7 @@ export interface KioskState {
   // View Navigation
   currentView: KioskView
   targetFolderOnCopyView: string | null
+  priEtzChaimStudent: PriEtzChaimStudent | null
 
   // Selection
   selectedPaths: Set<string>
@@ -56,6 +63,7 @@ export interface KioskState {
 
   // Config & System
   appConfig: AppDesignConfig | null
+  priEtzChaimLastUpdatedUtc: string | null
   isDevMode: boolean
   internalDrivesActive: boolean
 
@@ -64,6 +72,7 @@ export interface KioskState {
   setDrives: (drives: UsbDriveInfo[]) => void
   setSelectedDrive: (drive: UsbDriveInfo | null) => void
   switchView: (view: KioskView, targetFolderPath?: string) => void
+  setPriEtzChaimStudent: (student: PriEtzChaimStudent | null) => void
   setSelectedItems: (
     paths: Set<string>,
     filesMap?: Map<string, LessonFile>,
@@ -72,6 +81,7 @@ export interface KioskState {
   clearSelection: () => void
   unlockFolder: (folderPath: string, password?: string) => void
   loadConfig: () => Promise<void>
+  refreshPriEtzChaimStatus: () => Promise<void>
   refreshDrives: () => Promise<UsbDriveInfo[]>
   toggleDevDrives: () => Promise<void>
   startCopy: (destFolder?: string, folderLabel?: string) => Promise<boolean>
@@ -197,6 +207,7 @@ export const useKioskStore = create<KioskState>((set, get) => ({
   selectedDrive: null,
   currentView: 'idle',
   targetFolderOnCopyView: null,
+  priEtzChaimStudent: null,
 
   selectedPaths: new Set(),
   selectedFiles: new Map(),
@@ -220,6 +231,7 @@ export const useKioskStore = create<KioskState>((set, get) => ({
   lastCompletedJobSummary: null,
 
   appConfig: null,
+  priEtzChaimLastUpdatedUtc: null,
   isDevMode: false,
   internalDrivesActive: false,
 
@@ -227,8 +239,9 @@ export const useKioskStore = create<KioskState>((set, get) => ({
     if (isInitialized) return () => {}
     isInitialized = true
 
-    // Initial fetch of config, drives, and system info (dev mode)
+    // Initial fetch of config, drives, Pri Etz Chaim status, and system info (dev mode)
     get().loadConfig()
+    get().refreshPriEtzChaimStatus()
     get().refreshDrives()
     bridge
       .send('getSystemInfo')
@@ -268,6 +281,12 @@ export const useKioskStore = create<KioskState>((set, get) => ({
         selectedDrive: nextSelected,
       })
 
+      if (wasSelected && get().currentView === 'priEtzChaim') {
+        get().resetSession()
+        set({ currentView: remaining.length > 0 ? 'main' : 'idle' })
+        return
+      }
+
       if (remaining.length === 0) {
         get().resetSession()
         set({ currentView: 'idle' })
@@ -281,10 +300,20 @@ export const useKioskStore = create<KioskState>((set, get) => ({
         ? validDrives.find((d) => d.driveLetter === currentSelected.driveLetter) || validDrives[0] || null
         : validDrives[0] || null
 
+      const wasSelectedRemoved =
+        Boolean(currentSelected) &&
+        !validDrives.some((d) => d.driveLetter.toLowerCase() === currentSelected!.driveLetter.toLowerCase())
+
       set({
         connectedDrives: validDrives,
         selectedDrive: stillSelected,
       })
+
+      if (wasSelectedRemoved && get().currentView === 'priEtzChaim') {
+        get().resetSession()
+        set({ currentView: validDrives.length > 0 ? 'main' : 'idle' })
+        return
+      }
 
       if (validDrives.length === 0 && get().currentView !== 'idle') {
         get().resetSession()
@@ -341,6 +370,7 @@ export const useKioskStore = create<KioskState>((set, get) => ({
 
     const onAdminReturned = () => {
       get().resetSession()
+      get().refreshPriEtzChaimStatus()
       set({ currentView: get().connectedDrives.length > 0 ? 'main' : 'idle' })
     }
 
@@ -374,11 +404,15 @@ export const useKioskStore = create<KioskState>((set, get) => ({
   setSelectedDrive: (drive) => set({ selectedDrive: drive }),
 
   switchView: (view, targetFolderPath) => {
+    const leavingPec = get().currentView === 'priEtzChaim' && view !== 'priEtzChaim'
     set({
       currentView: view,
       targetFolderOnCopyView: targetFolderPath || null,
+      ...(leavingPec ? { priEtzChaimStudent: null } : {}),
     })
   },
+
+  setPriEtzChaimStudent: (student) => set({ priEtzChaimStudent: student }),
 
   setSelectedItems: (paths, filesMap, foldersMap) => {
     const fMap = filesMap || get().selectedFiles
@@ -428,6 +462,15 @@ export const useKioskStore = create<KioskState>((set, get) => ({
       }
     } catch (e) {
       console.warn('Failed to load kiosk config:', e)
+    }
+  },
+
+  refreshPriEtzChaimStatus: async () => {
+    try {
+      const status = await bridge.send('priEtzChaimGetStatus')
+      set({ priEtzChaimLastUpdatedUtc: status?.hasData ? status.lastUpdatedUtc : null })
+    } catch {
+      // Ignore silently so kiosk startup is unaffected if Pri Etz Chaim isn't ready
     }
   },
 
@@ -752,6 +795,7 @@ export const useKioskStore = create<KioskState>((set, get) => ({
       currentCopyDestFolder: null,
       currentCopyDestLabel: null,
       activeCopyFilePaths: new Set(),
+      priEtzChaimStudent: null,
     })
   },
 }))

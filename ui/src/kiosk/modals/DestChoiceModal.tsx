@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FileExplorer } from '@/components/FileExplorer'
 import { bridge } from '@/bridge/WebBridgeClient'
-import type { FolderNode, UsbDriveInfo } from '@/bridge/bridgeTypes'
+import type { FolderNode, UsbDestinationScope, UsbDriveInfo } from '@/bridge/bridgeTypes'
 import { formatDriveOptionLabel } from '@/lib/utils'
 import {
   FolderCheck,
@@ -29,6 +29,8 @@ export interface DestChoiceModalProps {
   connectedDrives?: UsbDriveInfo[]
   onSelectDrive?: (drive: UsbDriveInfo) => void
   defaultFolderName?: string
+  scope?: UsbDestinationScope
+  itemTypeLabel?: string
   currentFolderName?: string | null
   hasSelection?: boolean
   onChooseDefault: () => void
@@ -42,6 +44,8 @@ export const DestChoiceModal: React.FC<DestChoiceModalProps> = ({
   connectedDrives,
   onSelectDrive,
   defaultFolderName = 'שיעורים שהועתקו',
+  scope = 'lessons',
+  itemTypeLabel = 'שיעורים',
   currentFolderName,
   hasSelection = false,
   onChooseDefault,
@@ -74,7 +78,7 @@ export const DestChoiceModal: React.FC<DestChoiceModalProps> = ({
 
       const initManagedRoot = async () => {
         try {
-          const res = await bridge.send('resolveUsbDestination', { driveLetter })
+          const res = await bridge.send('resolveUsbDestination', { driveLetter, scope })
           const rootPath = res?.destinationPath || `${driveLetter.replace(/[\\/]+$/, '')}\\${defaultFolderName}`
           setManagedRoot(rootPath)
           setCurrentPath(rootPath)
@@ -87,7 +91,7 @@ export const DestChoiceModal: React.FC<DestChoiceModalProps> = ({
 
       initManagedRoot()
     }
-  }, [open, driveLetter, defaultFolderName])
+  }, [open, driveLetter, defaultFolderName, scope])
 
   // Fetch folders for custom exploration clamped to managedRoot
   const loadFolders = React.useCallback(async (targetPath: string, root: string) => {
@@ -194,8 +198,8 @@ export const DestChoiceModal: React.FC<DestChoiceModalProps> = ({
           </DialogTitle>
           <DialogDescription className="text-sm text-slate-500">
             {hasSelection
-              ? 'לאיזו תיקייה בכונן ה-USB ברצונך להעתיק את השיעורים שנבחרו?'
-              : 'הגדר מראש את התיקייה שאליה יועתקו השיעורים בכונן ה-USB:'}
+              ? `לאיזו תיקייה בכונן ה-USB ברצונך להעתיק את ה${itemTypeLabel} שנבחרו?`
+              : `הגדר מראש את התיקייה שאליה יועתקו ה${itemTypeLabel} בכונן ה-USB:`}
           </DialogDescription>
         </DialogHeader>
 
@@ -254,7 +258,7 @@ export const DestChoiceModal: React.FC<DestChoiceModalProps> = ({
                     )}
                   </div>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    השיעורים יאורגנו בתיקייה ראשית מסודרת בכונן
+                    ה{itemTypeLabel} יאורגנו בתיקייה ראשית מסודרת בכונן
                   </p>
                 </div>
               </div>

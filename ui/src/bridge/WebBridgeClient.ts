@@ -29,6 +29,9 @@ const LONG_TIMEOUT_ACTIONS: ReadonlySet<ActionName> = new Set([
   'approveRequest',
   'pickFolder',
   'pickAnnouncementFile',
+  'priEtzChaimImportFolder',
+  'priEtzChaimPreviewImport',
+  'priEtzChaimGetFolderFiles',
 ])
 
 export class WebBridgeClient {

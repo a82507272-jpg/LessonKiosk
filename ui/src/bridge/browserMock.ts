@@ -257,6 +257,14 @@ export async function handleMockCommand<A extends ActionName>(
           : [],
       } as CommandReturns[A]
     }
+    case 'getAudioDurations': {
+      const p = payload as CommandPayloads['getAudioDurations']
+      const durations: Record<string, string> = {}
+      for (const path of p?.paths || []) {
+        durations[path] = '42:15'
+      }
+      return { durations } as CommandReturns[A]
+    }
     case 'searchFolderTree': {
       const p = payload as CommandPayloads['searchFolderTree']
       const q = (p?.query || '').trim().toLowerCase()
@@ -272,7 +280,8 @@ export async function handleMockCommand<A extends ActionName>(
       return { success: true } as CommandReturns[A]
     case 'resolveUsbDestination': {
       const p = payload as CommandPayloads['resolveUsbDestination']
-      return { destinationPath: `${p.driveLetter}שיעורי תורה` } as CommandReturns[A]
+      const folderName = p.scope === 'priEtzChaim' ? 'פרי עץ חיים' : 'שיעורי תורה'
+      return { destinationPath: `${p.driveLetter}${folderName}` } as CommandReturns[A]
     }
 
     // Group 3: Passwords & Protection
@@ -290,6 +299,10 @@ export async function handleMockCommand<A extends ActionName>(
     case 'removeFolderPassword':
     case 'changeAdminPassword':
       return { success: true } as CommandReturns[A]
+    case 'changePriEtzChaimPassword': {
+      const p = payload as CommandPayloads['changePriEtzChaimPassword']
+      return { success: true, hasPassword: Boolean(p?.newPassword?.trim()) } as CommandReturns[A]
+    }
 
     // Group 4: Copy Engine
     case 'startCopy':
@@ -459,13 +472,16 @@ export async function handleMockCommand<A extends ActionName>(
     // Group 7: Admin & System
     case 'loginAdmin': {
       const p = payload as CommandPayloads['loginAdmin']
-      const ok = p?.password === '1234'
+      const isFullAdmin = p?.password === '1234'
+      const isPriEtzChaim = p?.password === '5678'
+      const role = isFullAdmin ? 'admin' : isPriEtzChaim ? 'priEtzChaim' : 'none'
+      const ok = role !== 'none'
       if (ok) {
         dispatchMockEvent('adminAccessGranted', null)
       } else {
         dispatchMockEvent('adminAccessDenied', { reason: 'סיסמה שגויה' })
       }
-      return { success: ok } as CommandReturns[A]
+      return { success: ok, role } as CommandReturns[A]
     }
     case 'logoutAdmin': {
       dispatchMockEvent('returnedToKiosk', null)
@@ -490,6 +506,86 @@ export async function handleMockCommand<A extends ActionName>(
         osVersion: 'Windows 11 Pro (Mock)',
         appVersion: '1.2.0',
         isDevMode: true,
+        adminRole: 'admin',
+        hasPriEtzChaimPassword: false,
+      } as CommandReturns[A]
+
+    // Group 8: Pri Etz Chaim
+    case 'priEtzChaimGetStatus':
+      return {
+        hasData: true,
+        lastUpdatedUtc: new Date().toISOString(),
+        studentCount: 2,
+      } as CommandReturns[A]
+    case 'priEtzChaimLookupById': {
+      const p = payload as CommandPayloads['priEtzChaimLookupById']
+      const norm = (p?.id || '').replace(/[\s\-]/g, '').toUpperCase()
+      const found = norm === '12345678' || norm === '012345678' || norm === 'A1234567'
+      return {
+        found,
+        normalizedId: norm,
+        displayName: found ? 'יעקב לוי' : null,
+        lastUpdatedUtc: new Date().toISOString(),
+        error: found ? null : 'לא נמצאה תיקייה למספר זה.',
+      } as CommandReturns[A]
+    }
+    case 'priEtzChaimBrowse':
+      return {
+        currentPath: (payload as CommandPayloads['priEtzChaimBrowse'])?.path || '',
+        folders: [{ name: 'פרק א', path: 'פרק א', isProtected: false, subFolderCount: 0 }],
+        files: [
+          {
+            fileName: 'הגהה_דף_ב.docx',
+            relativePath: 'הגהה_דף_ב.docx',
+            fullPath: 'C:\\Mock\\pri-etz-chaim\\012345678\\הגהה_דף_ב.docx',
+            sizeBytes: 48_000,
+            fileExtension: '.docx',
+            lastModified: new Date().toISOString(),
+            duration: '',
+          },
+          {
+            fileName: 'סיכום_כללי.pdf',
+            relativePath: 'סיכום_כללי.pdf',
+            fullPath: 'C:\\Mock\\pri-etz-chaim\\012345678\\סיכום_כללי.pdf',
+            sizeBytes: 420_000,
+            fileExtension: '.pdf',
+            lastModified: new Date().toISOString(),
+            duration: '',
+          },
+        ],
+      } as CommandReturns[A]
+    case 'priEtzChaimGetFolderFiles':
+      return [] as CommandReturns[A]
+    case 'priEtzChaimStartCopy':
+    case 'priEtzChaimAppendCopy':
+      return {
+        jobId: `pec_job_${Date.now()}`,
+        status: 'Running',
+        totalFiles: 1,
+        totalBytes: 48_000,
+        addedCount: action === 'priEtzChaimAppendCopy' ? 1 : undefined,
+      } as CommandReturns[A]
+    case 'priEtzChaimBrowseUsb':
+      return {
+        currentPath: (payload as CommandPayloads['priEtzChaimBrowseUsb'])?.path || 'E:\\',
+        folders: [{ name: 'פרי עץ חיים', path: 'E:\\פרי עץ חיים' }],
+      } as CommandReturns[A]
+    case 'priEtzChaimPreviewImport':
+      return {
+        validStudentCount: 12,
+        totalFileCount: 38,
+        totalBytes: 14_500_000,
+        missingIdFolders: ['כללי'],
+        duplicateIdGroups: [],
+        emptyFolders: ['משה כהן 33333333'],
+      } as CommandReturns[A]
+    case 'priEtzChaimImportFolder':
+      return {
+        success: true,
+        validStudentCount: 12,
+        totalFileCount: 38,
+        totalBytes: 14_500_000,
+        lastUpdatedUtc: new Date().toISOString(),
       } as CommandReturns[A]
 
     default: {

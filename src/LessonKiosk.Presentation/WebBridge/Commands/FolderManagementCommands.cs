@@ -181,14 +181,17 @@ public class BrowseFolderCommand : IWebCommand
             };
         }
 
-        // סריקת ספריית השיעורים - אכיפת סיסמה ב-Core
-        var folderNode = await _treeService.GetFolderAsync(path, password, cancellationToken);
+        // סריקת ספריית השיעורים - אכיפת סיסמה ב-Core (למנהל מלא מותרת כניסה ללא סיסמה)
+        bool isFullAdmin = _adminExitGate?.IsInAdminMode == true;
+        var folderNode = await _treeService.GetFolderAsync(path, password, bypassPassword: isFullAdmin, cancellationToken);
         var folders = folderNode.SubFolders.Select(sf => new
         {
             name = sf.Name,
             path = sf.RelativePath,
             isProtected = sf.IsPasswordProtected,
-            subFolderCount = sf.SubFolders.Count
+            subFolderCount = sf.SubFolders.Count,
+            totalSizeBytes = sf.IsPasswordProtected ? null : sf.IndexedSizeBytes,
+            totalFileCount = sf.IsPasswordProtected ? null : sf.IndexedFileCount
         }).ToList();
 
         var files = new List<object>();
@@ -334,19 +337,131 @@ public class SearchFolderTreeCommand : IWebCommand
 public class ResolveUsbDestinationCommand : IWebCommand
 {
     private readonly IFileCopyService _copyService;
+    private readonly IConfigService? _configService;
 
     public string Action => "resolveUsbDestination";
     public bool RequiresAdmin => false;
 
-    public ResolveUsbDestinationCommand(IFileCopyService copyService)
+    public ResolveUsbDestinationCommand(IFileCopyService copyService, IConfigService? configService = null)
     {
         _copyService = copyService;
+        _configService = configService;
     }
 
     public async Task<object?> ExecuteAsync(JsonElement payload, CancellationToken cancellationToken = default)
     {
         string driveLetter = payload.GetProperty("driveLetter").GetString()!;
-        string fullPath = await _copyService.ResolveDestinationFolderAsync(driveLetter, cancellationToken);
+        string? scope = payload.TryGetProperty("scope", out var s) && s.ValueKind == JsonValueKind.String
+            ? s.GetString()
+            : null;
+
+        string? overrideFolderName = null;
+        if (string.Equals(scope, "priEtzChaim", StringComparison.OrdinalIgnoreCase))
+        {
+            var cfg = _configService != null ? await _configService.GetConfigAsync(cancellationToken) : null;
+            overrideFolderName = !string.IsNullOrWhiteSpace(cfg?.PriEtzChaimDestinationFolderName)
+                ? cfg.PriEtzChaimDestinationFolderName
+                : "פרי עץ חיים";
+        }
+
+        string fullPath = await _copyService.ResolveDestinationFolderAsync(driveLetter, overrideFolderName, cancellationToken);
         return new { destinationPath = fullPath };
+    }
+}
+
+/// <summary>
+/// פקודה אסינכרונית לשליפת משך שמע של רשימת קבצים בעמוד הפתוח, עם מטמון בזיכרון כדי שפתיחת תיקייה לא תיחסם.
+/// </summary>
+public class GetAudioDurationsCommand : IWebCommand
+{
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime LastWriteUtc, string Duration)> Cache = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly ILessonsPathProvider _pathProvider;
+    private readonly IFolderPasswordService _passwordService;
+    private readonly AdminExitGate? _adminExitGate;
+
+    public string Action => "getAudioDurations";
+    public bool RequiresAdmin => false;
+
+    public GetAudioDurationsCommand(
+        ILessonsPathProvider pathProvider,
+        IFolderPasswordService passwordService,
+        AdminExitGate? adminExitGate = null)
+    {
+        _pathProvider = pathProvider ?? throw new ArgumentNullException(nameof(pathProvider));
+        _passwordService = passwordService ?? throw new ArgumentNullException(nameof(passwordService));
+        _adminExitGate = adminExitGate;
+    }
+
+    public async Task<object?> ExecuteAsync(JsonElement payload, CancellationToken cancellationToken = default)
+    {
+        var durations = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (payload.ValueKind != JsonValueKind.Object ||
+            !payload.TryGetProperty("paths", out var pathsProp) ||
+            pathsProp.ValueKind != JsonValueKind.Array)
+        {
+            return new { durations };
+        }
+
+        string rootFull = Path.GetFullPath(_pathProvider.CurrentLessonsRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        bool isFullAdmin = _adminExitGate?.IsInAdminMode == true;
+
+        var requested = new List<string>();
+        foreach (var el in pathsProp.EnumerateArray())
+        {
+            var s = el.GetString();
+            if (!string.IsNullOrWhiteSpace(s))
+                requested.Add(s);
+        }
+
+        await Task.Run(async () =>
+        {
+            foreach (var rawPath in requested)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    string rel = rawPath.Replace('\\', '/').Trim('/');
+                    string full = Path.IsPathRooted(rawPath)
+                        ? Path.GetFullPath(rawPath)
+                        : Path.GetFullPath(Path.Combine(rootFull, rawPath.Replace('/', Path.DirectorySeparatorChar)));
+
+                    if (!full.StartsWith(rootFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    if (Path.IsPathRooted(rawPath))
+                        rel = full[(rootFull.Length + 1)..].Replace('\\', '/').Trim('/');
+
+                    if (!isFullAdmin)
+                    {
+                        int lastSlash = rel.LastIndexOf('/');
+                        string folderRel = lastSlash >= 0 ? rel[..lastSlash] : string.Empty;
+                        if (await _passwordService.IsFolderProtectedAsync(folderRel, cancellationToken))
+                            continue;
+                    }
+
+                    if (!File.Exists(full))
+                        continue;
+
+                    DateTime lastWrite = File.GetLastWriteTimeUtc(full);
+                    if (Cache.TryGetValue(full, out var cached) && cached.LastWriteUtc == lastWrite)
+                    {
+                        durations[rawPath] = cached.Duration;
+                        continue;
+                    }
+
+                    var ts = AudioDurationHelper.GetDuration(full);
+                    string formatted = ts.HasValue ? AudioDurationHelper.FormatDuration(ts.Value) : "--";
+                    Cache[full] = (lastWrite, formatted);
+                    durations[rawPath] = formatted;
+                }
+                catch
+                {
+                    // דילוג על קובץ לא נגיש/לא תקין
+                }
+            }
+        }, cancellationToken);
+
+        return new { durations };
     }
 }

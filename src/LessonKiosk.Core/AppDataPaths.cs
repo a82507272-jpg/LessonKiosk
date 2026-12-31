@@ -47,6 +47,14 @@ public static class AppDataPaths
     }
 
     /// <summary>
+    /// מחזיר את נתיב תיקיית "פרי עץ חיים" ברירת המחדל (pri-etz-chaim).
+    /// </summary>
+    public static string GetDefaultPriEtzChaimDirectory()
+    {
+        return Path.Combine(GetDefaultDataDirectory(), "pri-etz-chaim");
+    }
+
+    /// <summary>
     /// מחזיר את נתיב תיקיית הבקשות הממתינות (pending).
     /// </summary>
     public static string GetDefaultPendingDirectory()

@@ -20,6 +20,7 @@ import {
   TableCell,
 } from '@/components/ui/table'
 import { useAdminStore } from '@/admin/store/useAdminStore'
+import { localizeSizeUnits } from '@/lib/utils'
 
 export function DashboardPane() {
   const {
@@ -34,7 +35,7 @@ export function DashboardPane() {
   // Format USB Drive info
   const firstDrive = drives[0]
   const usbText = firstDrive
-    ? `${firstDrive.formattedAvailableSpace} פנוי (${firstDrive.driveLetter})`
+    ? `${localizeSizeUnits(firstDrive.formattedAvailableSpace)} פנוי (${firstDrive.driveLetter})`
     : 'אין כונן מחובר'
 
   // Format dates

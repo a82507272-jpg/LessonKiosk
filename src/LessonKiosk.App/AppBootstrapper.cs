@@ -77,6 +77,15 @@ public static class AppBootstrapper
         services.AddSingleton<IFolderTreeService>(sp => new FolderTreeService(
             sp.GetRequiredService<IFolderPasswordService>(),
             sp.GetRequiredService<ILessonsPathProvider>()));
+        services.AddSingleton<IPriEtzChaimService>(sp =>
+        {
+            var svc = new PriEtzChaimService(
+                Path.Combine(dataDir, "pri-etz-chaim"),
+                Path.Combine(configDir, "pri_etz_chaim_meta.json"),
+                sp.GetRequiredService<ILogService>());
+            svc.RecoverIfNeeded();
+            return svc;
+        });
         services.AddSingleton<INoiseReductionEngine, NullNoiseReductionEngine>();
         services.AddSingleton<IRequestQueueService>(sp => new RequestQueueService(
             sp.GetRequiredService<ILogService>(),
@@ -133,7 +142,14 @@ public static class AppBootstrapper
         {
             var adminPwdService = sp.GetRequiredService<IAdminPasswordService>();
             var guard = sp.GetRequiredService<InputGuard>();
-            return new AdminExitGate(pwd => adminPwdService.VerifyAdminPasswordAsync(pwd), guard);
+            return new AdminExitGate(async pwd =>
+            {
+                if (await adminPwdService.VerifyAdminPasswordAsync(pwd))
+                    return AdminRole.FullAdmin;
+                if (await adminPwdService.VerifyPriEtzChaimPasswordAsync(pwd))
+                    return AdminRole.PriEtzChaim;
+                return AdminRole.None;
+            }, guard);
         });
 
         services.AddSingleton<ILockdownProvider>(sp =>
@@ -159,7 +175,13 @@ public static class AppBootstrapper
         services.AddSingleton<IWebCommand, RenameEntryCommand>();
         services.AddSingleton<IWebCommand, DeleteEntryCommand>();
         services.AddSingleton<IWebCommand, SearchFolderTreeCommand>();
-        services.AddSingleton<IWebCommand, ResolveUsbDestinationCommand>();
+        services.AddSingleton<IWebCommand>(sp => new GetAudioDurationsCommand(
+            sp.GetRequiredService<ILessonsPathProvider>(),
+            sp.GetRequiredService<IFolderPasswordService>(),
+            sp.GetRequiredService<AdminExitGate>()));
+        services.AddSingleton<IWebCommand>(sp => new ResolveUsbDestinationCommand(
+            sp.GetRequiredService<IFileCopyService>(),
+            sp.GetRequiredService<IConfigService>()));
         services.AddSingleton<IWebCommand>(sp => new VerifyFolderPasswordCommand(
             sp.GetRequiredService<IFolderPasswordService>(),
             sp.GetRequiredService<IConfigService>(),
@@ -192,6 +214,7 @@ public static class AppBootstrapper
         services.AddSingleton<IWebCommand, LogoutAdminCommand>();
         services.AddSingleton<IWebCommand, VerifyAdminPasswordCommand>();
         services.AddSingleton<IWebCommand, ChangeAdminPasswordCommand>();
+        services.AddSingleton<IWebCommand, ChangePriEtzChaimPasswordCommand>();
         services.AddSingleton<IWebCommand>(sp => new GetConfigCommand(
             sp.GetRequiredService<IConfigService>(),
             sp.GetRequiredService<ILessonsPathProvider>()));
@@ -201,9 +224,30 @@ public static class AppBootstrapper
         services.AddSingleton<IWebCommand, PickAnnouncementFileCommand>();
         services.AddSingleton<IWebCommand, GetLogsCommand>();
         services.AddSingleton<IWebCommand, RequestMaintenanceExitCommand>();
-        services.AddSingleton<IWebCommand>(sp => new GetSystemInfoCommand(isDevMode));
+        services.AddSingleton<IWebCommand>(sp => new GetSystemInfoCommand(
+            isDevMode,
+            sp.GetRequiredService<AdminExitGate>(),
+            sp.GetRequiredService<IAdminPasswordService>()));
         services.AddSingleton<IWebCommand>(sp => new OpenEmergencyExitCommand(() => sp.GetRequiredService<MainWindow>().OpenEmergencyExitDialog()));
         services.AddSingleton<IWebCommand>(sp => new DevToggleInternalDrivesCommand(
+            sp.GetRequiredService<IUsbWatcherService>(),
+            isDevMode));
+        services.AddSingleton<IWebCommand, PriEtzChaimGetStatusCommand>();
+        services.AddSingleton<IWebCommand, PriEtzChaimLookupByIdCommand>();
+        services.AddSingleton<IWebCommand, PriEtzChaimBrowseCommand>();
+        services.AddSingleton<IWebCommand, PriEtzChaimGetFolderFilesCommand>();
+        services.AddSingleton<IWebCommand, PriEtzChaimStartCopyCommand>();
+        services.AddSingleton<IWebCommand, PriEtzChaimAppendCopyCommand>();
+        services.AddSingleton<IWebCommand>(sp => new PriEtzChaimBrowseUsbCommand(
+            sp.GetRequiredService<IUsbWatcherService>(),
+            isDevMode));
+        services.AddSingleton<IWebCommand>(sp => new PriEtzChaimPreviewImportCommand(
+            sp.GetRequiredService<IPriEtzChaimService>(),
+            sp.GetRequiredService<IUsbWatcherService>(),
+            isDevMode));
+        services.AddSingleton<IWebCommand>(sp => new PriEtzChaimImportFolderCommand(
+            sp.GetRequiredService<IPriEtzChaimService>(),
+            sp.GetRequiredService<IFileCopyService>(),
             sp.GetRequiredService<IUsbWatcherService>(),
             isDevMode));
 

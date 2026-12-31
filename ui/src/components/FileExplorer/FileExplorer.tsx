@@ -2,6 +2,7 @@ import * as React from 'react'
 import {
   Folder,
   FileAudio,
+  FileText,
   Lock,
   ChevronLeft,
   Search,
@@ -17,7 +18,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
-import { cn } from '@/lib/utils'
+import { cn, formatHebrewSize, localizeSizeUnits } from '@/lib/utils'
 import { sortFolders, sortFiles, type SortField, type SortDirection } from './hebrewSort'
 import type { FolderNode, LessonFile } from '@/bridge/bridgeTypes'
 
@@ -33,18 +34,22 @@ export interface FileExplorerProps {
   onFolderPasswordRequired?: (folder: FolderNode) => Promise<boolean>
   onFileClick?: (file: LessonFile) => void
   showCheckboxes?: boolean
+  hideDurationColumn?: boolean
   errorMessage?: string | null
   className?: string
 }
 
-function formatBytes(bytes?: number): string {
-  if (!bytes || bytes <= 0) return '0 MB'
-  const mb = bytes / (1024 * 1024)
-  if (mb < 1000) {
-    return `${mb.toFixed(1)} MB`
+const formatBytes = (bytes?: number) => formatHebrewSize(bytes, 2)
+
+function renderFileIcon(extension?: string) {
+  const ext = (extension || '').toLowerCase()
+  if (ext === '.pdf') {
+    return <FileText className="w-4 h-4 sm:w-5 sm:h-5 text-rose-600 shrink-0" />
   }
-  const gb = mb / 1024
-  return `${gb.toFixed(2)} GB`
+  if (ext === '.doc' || ext === '.docx') {
+    return <FileText className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600 shrink-0" />
+  }
+  return <FileAudio className="w-4 h-4 sm:w-5 sm:h-5 text-primary shrink-0" />
 }
 
 export function FileExplorer({
@@ -59,9 +64,11 @@ export function FileExplorer({
   onFolderPasswordRequired,
   onFileClick,
   showCheckboxes = true,
+  hideDurationColumn = false,
   errorMessage = null,
   className = '',
 }: FileExplorerProps) {
+  const columnCount = (showCheckboxes ? 1 : 0) + (hideDurationColumn ? 3 : 4)
   const [searchQuery, setSearchQuery] = React.useState<string>('')
   const [sortField, setSortField] = React.useState<SortField>('name')
   const [sortDirection, setSortDirection] = React.useState<SortDirection>('asc')
@@ -311,16 +318,18 @@ export function FileExplorer({
                 </div>
               </th>
 
-              {/* Duration Column (Hidden on mobile) */}
-              <th
-                onClick={() => handleSort('duration')}
-                className="hidden sm:table-cell w-20 sm:w-24 px-2 sm:px-3 py-3 cursor-pointer hover:text-primary transition-colors shrink-0"
-              >
-                <div className="flex items-center gap-1.5">
-                  <span>אורך</span>
-                  {renderSortIcon('duration')}
-                </div>
-              </th>
+              {/* Duration Column (Hidden on mobile or when hideDurationColumn is set) */}
+              {!hideDurationColumn && (
+                <th
+                  onClick={() => handleSort('duration')}
+                  className="hidden sm:table-cell w-20 sm:w-24 px-2 sm:px-3 py-3 cursor-pointer hover:text-primary transition-colors shrink-0"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span>אורך</span>
+                    {renderSortIcon('duration')}
+                  </div>
+                </th>
+              )}
 
               {/* Size Column */}
               <th
@@ -349,7 +358,7 @@ export function FileExplorer({
           <tbody className="divide-y divide-slate-100">
             {isLoading ? (
               <tr>
-                <td colSpan={showCheckboxes ? 5 : 4} className="py-16 text-center text-slate-500">
+                <td colSpan={columnCount} className="py-16 text-center text-slate-500">
                   <div className="flex flex-col items-center gap-2">
                     <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
                     <span>טוען קבצים ותיקיות...</span>
@@ -358,13 +367,13 @@ export function FileExplorer({
               </tr>
             ) : errorMessage ? (
               <tr>
-                <td colSpan={showCheckboxes ? 5 : 4} className="py-16 text-center text-rose-500 font-medium">
+                <td colSpan={columnCount} className="py-16 text-center text-rose-500 font-medium">
                   <span>{errorMessage}</span>
                 </td>
               </tr>
             ) : sortedFolders.length === 0 && sortedFiles.length === 0 ? (
               <tr>
-                <td colSpan={showCheckboxes ? 5 : 4} className="py-16 text-center text-slate-500">
+                <td colSpan={columnCount} className="py-16 text-center text-slate-500">
                   {searchQuery ? (
                     <span>לא נמצאו פריטים התואמים לחיפוש "{searchQuery}"</span>
                   ) : (
@@ -427,10 +436,16 @@ export function FileExplorer({
                       </td>
 
                       {/* Duration: Folders do not display duration */}
-                      <td className="hidden sm:table-cell w-20 sm:w-24 px-2 sm:px-3 py-2.5 sm:py-3 text-slate-400 text-xs">--</td>
+                      {!hideDurationColumn && (
+                        <td className="hidden sm:table-cell w-20 sm:w-24 px-2 sm:px-3 py-2.5 sm:py-3 text-slate-400 text-xs">--</td>
+                      )}
 
-                      {/* Size: Folders do not require subfolder scanning, shown as -- */}
-                      <td className="w-16 sm:w-24 px-2 sm:px-3 py-2.5 sm:py-3 text-slate-400 text-xs">--</td>
+                      {/* Size: from background index for unprotected folders only; protected or not yet indexed shown as -- */}
+                      <td className="w-16 sm:w-24 px-2 sm:px-3 py-2.5 sm:py-3 text-slate-600 text-xs">
+                        {!isLocked && folder.indexedSizeBytes != null && folder.indexedSizeBytes >= 0
+                          ? formatBytes(folder.indexedSizeBytes)
+                          : '--'}
+                      </td>
 
                       {/* Date */}
                       <td className="hidden md:table-cell w-24 sm:w-28 px-2 sm:px-3 py-2.5 sm:py-3 text-slate-400 text-xs">--</td>
@@ -478,14 +493,14 @@ export function FileExplorer({
                       {/* File Name & Icon */}
                       <td className="px-3 sm:px-4 py-2 sm:py-3 text-slate-800">
                         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-                          <FileAudio className="w-4 h-4 sm:w-5 sm:h-5 text-primary shrink-0" />
+                          {renderFileIcon(file.fileExtension)}
                           <div
                             className="truncate group-hover:text-clip hover:overflow-x-auto no-scrollbar min-w-0"
                             title={file.fileName}
                           >
                             <span className="inline-block whitespace-nowrap text-xs sm:text-sm font-medium">{file.fileName}</span>
                             {/* Mobile subtitle with duration if duration column is hidden */}
-                            {file.formattedDuration && file.formattedDuration !== '--' && (
+                            {!hideDurationColumn && file.formattedDuration && file.formattedDuration !== '--' && (
                               <span className="sm:hidden block text-[10px] text-slate-400 font-mono leading-none mt-0.5">
                                 {file.formattedDuration}
                               </span>
@@ -495,13 +510,15 @@ export function FileExplorer({
                       </td>
 
                       {/* Duration */}
-                      <td className="hidden sm:table-cell w-20 sm:w-24 px-2 sm:px-3 py-2.5 sm:py-3 text-slate-600 font-mono text-xs">
-                        {file.formattedDuration || '--'}
-                      </td>
+                      {!hideDurationColumn && (
+                        <td className="hidden sm:table-cell w-20 sm:w-24 px-2 sm:px-3 py-2.5 sm:py-3 text-slate-600 font-mono text-xs">
+                          {file.formattedDuration || '--'}
+                        </td>
+                      )}
 
                       {/* Size */}
                       <td className="w-16 sm:w-24 px-2 sm:px-3 py-2.5 sm:py-3 text-slate-600 text-xs">
-                        {file.formattedSize || formatBytes(file.sizeBytes)}
+                        {file.formattedSize ? localizeSizeUnits(file.formattedSize) : formatBytes(file.sizeBytes)}
                       </td>
 
                       {/* Date */}

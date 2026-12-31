@@ -72,6 +72,11 @@ public class AppDesignConfig
     public string DestinationFolderName { get; set; } = "שיעורים שהועתקו";
 
     /// <summary>
+    /// שם תיקיית היעד ב-USB עבור קבצי "פרי עץ חיים" (ברירת מחדל: "פרי עץ חיים").
+    /// </summary>
+    public string PriEtzChaimDestinationFolderName { get; set; } = "פרי עץ חיים";
+
+    /// <summary>
     /// נתיב מותאם אישית של ספריית השיעורים הראשית במחשב (אם ריק - ברירת המחדל data/lessons).
     /// </summary>
     public string LessonsRootPath { get; set; } = string.Empty;

@@ -74,7 +74,7 @@ describe('DashboardPane Component', () => {
     expect(screen.getByText('שלום למנהל המערכת 👋')).toBeInTheDocument()
     expect(screen.getByText(/עמדת ישיבת פורת יוסף/)).toBeInTheDocument()
     expect(screen.getByText('42')).toBeInTheDocument()
-    expect(screen.getByText(/14 GB פנוי/)).toBeInTheDocument()
+    expect(screen.getByText(/14 ג"ב פנוי/)).toBeInTheDocument()
     expect(screen.getByText('הלכות פסח')).toBeInTheDocument()
     expect(screen.getByText('ראובן ראובני')).toBeInTheDocument()
   })

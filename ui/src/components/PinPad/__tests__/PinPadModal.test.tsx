@@ -187,4 +187,38 @@ describe('PinPadModal Component', () => {
     })
     expect(handleCancel).toHaveBeenCalledTimes(2)
   })
+
+  it('toggles built-in alphanumeric keyboard for passport entry', async () => {
+    const handleSubmit = vi.fn()
+    render(
+      <PinPadModal
+        open={true}
+        mask={false}
+        inputDir="ltr"
+        allowAlphanumericKeyboard={true}
+        onSubmit={handleSubmit}
+        onCancel={vi.fn()}
+      />
+    )
+
+    expect(screen.queryByTestId('pin-alpha-keyboard')).not.toBeInTheDocument()
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /הזנת אותיות/ }))
+    })
+
+    expect(screen.getByTestId('pin-alpha-keyboard')).toBeInTheDocument()
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'A' }))
+      fireEvent.click(screen.getByRole('button', { name: '1' }))
+      fireEvent.click(screen.getByRole('button', { name: '2' }))
+    })
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'אישור' }))
+    })
+
+    expect(handleSubmit).toHaveBeenCalledWith('A12')
+  })
 })

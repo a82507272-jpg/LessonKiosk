@@ -159,5 +159,33 @@ describe('OnScreenKeyboard Component', () => {
     fireEvent.click(apostropheKey)
     expect(input.value).toBe("'")
   })
+
+  it('switches to RTL alphabetical Hebrew layout with final letters adjacent to base letters', () => {
+    render(
+      <KeyboardProvider>
+        <TestApp />
+      </KeyboardProvider>
+    )
+
+    const input = screen.getByTestId('test-input') as HTMLInputElement
+    fireEvent.focus(input)
+
+    fireEvent.click(screen.getByRole('button', { name: 'א-ב' }))
+
+    const keysContainer = screen.getByTestId('keyboard-keys-container')
+    expect(keysContainer).toHaveAttribute('dir', 'rtl')
+
+    const keyLabels = Array.from(keysContainer.querySelectorAll('button')).map((b) => b.textContent?.trim())
+    expect(keyLabels.indexOf('א')).toBeLessThan(keyLabels.indexOf('ב'))
+    expect(keyLabels.indexOf('ך')).toBe(keyLabels.indexOf('כ') + 1)
+    expect(keyLabels.indexOf('ם')).toBe(keyLabels.indexOf('מ') + 1)
+    expect(keyLabels.indexOf('ן')).toBe(keyLabels.indexOf('נ') + 1)
+    expect(keyLabels.indexOf('ף')).toBe(keyLabels.indexOf('פ') + 1)
+    expect(keyLabels.indexOf('ץ')).toBe(keyLabels.indexOf('צ') + 1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'א' }))
+    fireEvent.click(screen.getByRole('button', { name: 'ב' }))
+    expect(input.value).toBe('אב')
+  })
 })
 

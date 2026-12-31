@@ -19,4 +19,19 @@ public interface IAdminPasswordService
     /// בדיקה האם סיסמת המנהל עדיין מוגדרת כסיסמת ברירת המחדל ("admin").
     /// </summary>
     Task<bool> IsDefaultPasswordInUseAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// אימות סיסמת אחראי "פרי עץ חיים" (מחזיר false אם הסיסמה מושבתת/לא מוגדרת).
+    /// </summary>
+    Task<bool> VerifyPriEtzChaimPasswordAsync(string password, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// בדיקה האם הוגדרה סיסמת אחראי "פרי עץ חיים".
+    /// </summary>
+    Task<bool> HasPriEtzChaimPasswordAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// הגדרת או עדכון סיסמת אחראי "פרי עץ חיים". העברת null או מחרוזת ריקה משביתה את הסיסמה.
+    /// </summary>
+    Task SetPriEtzChaimPasswordAsync(string? newPassword, CancellationToken cancellationToken = default);
 }

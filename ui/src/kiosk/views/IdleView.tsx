@@ -2,6 +2,7 @@ import * as React from 'react'
 import { useKioskStore } from '@/kiosk/store/useKioskStore'
 import { AnnouncementRenderer } from '@/components/Announcement'
 import { HardDrive, Wrench, ShieldAlert } from 'lucide-react'
+import { PriEtzChaimLastUpdated } from '@/kiosk/components/PriEtzChaimLastUpdated'
 
 export interface IdleViewProps {
   onAdminTrigger?: () => void
@@ -19,6 +20,7 @@ export function resolveLogoPath(path?: string): string {
 export const IdleView: React.FC<IdleViewProps> = ({ onAdminTrigger }) => {
   const {
     appConfig,
+    priEtzChaimLastUpdatedUtc,
     isDevMode,
     internalDrivesActive,
     toggleDevDrives,
@@ -101,6 +103,10 @@ export const IdleView: React.FC<IdleViewProps> = ({ onAdminTrigger }) => {
           </div>
         </div>
 
+        <PriEtzChaimLastUpdated
+          lastUpdatedUtc={priEtzChaimLastUpdatedUtc}
+          variant="pill"
+        />
       </header>
 
       {/* Main Center Area: Triple Emblem Banner & Prompt */}

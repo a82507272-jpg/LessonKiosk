@@ -23,15 +23,24 @@ public class LoginAdminCommand : IWebCommand
     public async Task<object?> ExecuteAsync(JsonElement payload, CancellationToken cancellationToken = default)
     {
         string password = payload.TryGetProperty("password", out var p) ? p.GetString() ?? "" : "";
-        bool success = await _adminExitGate.TryEnterAdminModeAsync(password);
+        AdminRole role = await _adminExitGate.TryEnterRoleAsync(password);
+        bool success = role != AdminRole.None;
 
         if (success)
         {
-            await _logService.RecordAdminSessionAsync("LoginSuccess", "כניסה למסך ניהול", cancellationToken);
+            string roleDesc = role == AdminRole.PriEtzChaim ? "כניסה למסך אחראי פרי עץ חיים" : "כניסה למסך ניהול";
+            await _logService.RecordAdminSessionAsync("LoginSuccess", roleDesc, cancellationToken);
         }
 
-        return new { success };
+        return new { success, role = ToRoleString(role) };
     }
+
+    internal static string ToRoleString(AdminRole role) => role switch
+    {
+        AdminRole.FullAdmin => "admin",
+        AdminRole.PriEtzChaim => "priEtzChaim",
+        _ => "none"
+    };
 }
 
 public class LogoutAdminCommand : IWebCommand
@@ -41,6 +50,7 @@ public class LogoutAdminCommand : IWebCommand
 
     public string Action => "logoutAdmin";
     public bool RequiresAdmin => true;
+    public AdminRole RequiredRole => AdminRole.PriEtzChaim;
 
     public LogoutAdminCommand(AdminExitGate adminExitGate, ILogService logService)
     {
@@ -96,6 +106,35 @@ public class ChangeAdminPasswordCommand : IWebCommand
         await _adminPasswordService.SetAdminPasswordAsync(newPassword, cancellationToken);
         await _logService.RecordAdminSessionAsync("ChangeAdminPassword", "סיסמת מנהל עודכנה בהצלחה", cancellationToken);
         return new { success = true };
+    }
+}
+
+public class ChangePriEtzChaimPasswordCommand : IWebCommand
+{
+    private readonly IAdminPasswordService _adminPasswordService;
+    private readonly ILogService _logService;
+
+    public string Action => "changePriEtzChaimPassword";
+    public bool RequiresAdmin => true;
+
+    public ChangePriEtzChaimPasswordCommand(IAdminPasswordService adminPasswordService, ILogService logService)
+    {
+        _adminPasswordService = adminPasswordService;
+        _logService = logService;
+    }
+
+    public async Task<object?> ExecuteAsync(JsonElement payload, CancellationToken cancellationToken = default)
+    {
+        string? newPassword = payload.TryGetProperty("newPassword", out var p) && p.ValueKind == JsonValueKind.String
+            ? p.GetString()
+            : null;
+        await _adminPasswordService.SetPriEtzChaimPasswordAsync(newPassword, cancellationToken);
+        bool hasPassword = !string.IsNullOrWhiteSpace(newPassword);
+        await _logService.RecordAdminSessionAsync(
+            "ChangePriEtzChaimPassword",
+            hasPassword ? "סיסמת אחראי פרי עץ חיים עודכנה בהצלחה" : "סיסמת אחראי פרי עץ חיים הושבתה",
+            cancellationToken);
+        return new { success = true, hasPassword };
     }
 }
 
@@ -238,25 +277,38 @@ public class RequestMaintenanceExitCommand : IWebCommand
 public class GetSystemInfoCommand : IWebCommand
 {
     private readonly bool _isDevMode;
+    private readonly AdminExitGate? _adminExitGate;
+    private readonly IAdminPasswordService? _adminPasswordService;
 
     public string Action => "getSystemInfo";
     public bool RequiresAdmin => false;
 
-    public GetSystemInfoCommand(bool isDevMode = false)
+    public GetSystemInfoCommand(
+        bool isDevMode = false,
+        AdminExitGate? adminExitGate = null,
+        IAdminPasswordService? adminPasswordService = null)
     {
         _isDevMode = isDevMode;
+        _adminExitGate = adminExitGate;
+        _adminPasswordService = adminPasswordService;
     }
 
-    public Task<object?> ExecuteAsync(JsonElement payload, CancellationToken cancellationToken = default)
+    public async Task<object?> ExecuteAsync(JsonElement payload, CancellationToken cancellationToken = default)
     {
         string osVersion = GetFriendlyOsVersion();
-        return Task.FromResult<object?>(new
+        string adminRole = LoginAdminCommand.ToRoleString(_adminExitGate?.CurrentRole ?? AdminRole.None);
+        bool hasPriEtzChaimPassword = _adminPasswordService != null
+            && await _adminPasswordService.HasPriEtzChaimPasswordAsync(cancellationToken);
+
+        return new
         {
             machineName = Environment.MachineName,
             osVersion,
-            appVersion = "2.0.0",
-            isDevMode = _isDevMode
-        });
+            appVersion = "3.0.0",
+            isDevMode = _isDevMode,
+            adminRole,
+            hasPriEtzChaimPassword
+        };
     }
 
     public static string GetFriendlyOsVersion()

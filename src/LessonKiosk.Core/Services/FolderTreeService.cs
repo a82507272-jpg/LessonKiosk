@@ -16,7 +16,10 @@ public class FolderTreeService : IFolderTreeService, IDisposable
 
     private readonly IFolderPasswordService _passwordService;
     private readonly ILessonsPathProvider _pathProvider;
+    private readonly LibraryIndexService _index;
     private string _lessonsRootDirectory => _pathProvider.CurrentLessonsRoot;
+
+    public LibraryIndexService Index => _index;
 
     public event EventHandler? FolderTreeChanged;
 
@@ -78,9 +81,21 @@ public class FolderTreeService : IFolderTreeService, IDisposable
     {
         _passwordService = passwordService ?? throw new ArgumentNullException(nameof(passwordService));
         _pathProvider = pathProvider ?? throw new ArgumentNullException(nameof(pathProvider));
+        _index = new LibraryIndexService(_passwordService, _pathProvider);
         _pathProvider.LessonsRootChanged += OnLessonsRootChanged;
-        _passwordService.PasswordSettingsChanged += InvalidateSearchCache;
+        _passwordService.PasswordSettingsChanged += OnPasswordSettingsChanged;
         SetupWatcher();
+        _index.StartBackgroundWarmup();
+    }
+
+    private void OnPasswordSettingsChanged()
+    {
+        InvalidateSearchCache();
+        _ = Task.Run(async () =>
+        {
+            await _index.PruneProtectedFoldersAsync();
+            _index.RequestFullRebuild();
+        });
     }
 
     /// <summary>
@@ -95,6 +110,7 @@ public class FolderTreeService : IFolderTreeService, IDisposable
     {
         InvalidateSearchCache();
         SetupWatcher();
+        _index.RequestFullRebuild();
         TriggerDebouncedChange();
     }
 
@@ -122,7 +138,7 @@ public class FolderTreeService : IFolderTreeService, IDisposable
 
                 _watcher.Created += OnFileSystemChanged;
                 _watcher.Deleted += OnFileSystemChanged;
-                _watcher.Renamed += OnFileSystemChanged;
+                _watcher.Renamed += OnFileSystemRenamed;
                 _watcher.Changed += OnFileSystemChanged;
                 _watcher.Error += (s, e) =>
                 {
@@ -130,6 +146,7 @@ public class FolderTreeService : IFolderTreeService, IDisposable
                     {
                         SetupWatcher();
                     }
+                    _index.RequestFullRebuild();
                     TriggerDebouncedChange();
                 };
             }
@@ -147,6 +164,18 @@ public class FolderTreeService : IFolderTreeService, IDisposable
             return;
         }
 
+        _ = _index.ApplyPathChangeAsync(e.FullPath, e.ChangeType);
+        TriggerDebouncedChange();
+    }
+
+    private void OnFileSystemRenamed(object sender, RenamedEventArgs e)
+    {
+        if (e.Name != null && (e.Name.StartsWith('.') || e.Name.Contains(".tmp", StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        _ = _index.ApplyPathChangeAsync(e.FullPath, WatcherChangeTypes.Renamed, e.OldFullPath);
         TriggerDebouncedChange();
     }
 
@@ -159,7 +188,8 @@ public class FolderTreeService : IFolderTreeService, IDisposable
             {
                 try
                 {
-                    InvalidateSearchCache();
+                    // מאפסים רק את cache עץ המבנה; האינדקס מתעדכן בהדרגה (delta)
+                    _treeCache = null;
                     FolderTreeChanged?.Invoke(this, EventArgs.Empty);
                 }
                 catch { }
@@ -216,12 +246,21 @@ public class FolderTreeService : IFolderTreeService, IDisposable
     }
 
     /// <inheritdoc />
-    public async Task<FolderNode> GetFolderAsync(string folderPath, string? password = null, CancellationToken cancellationToken = default)
+    public Task<FolderNode> GetFolderAsync(string folderPath, string? password = null, CancellationToken cancellationToken = default)
+    {
+        return GetFolderAsync(folderPath, password, bypassPassword: false, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<FolderNode> GetFolderAsync(string folderPath, string? password, bool bypassPassword, CancellationToken cancellationToken = default)
     {
         string relativePath = NormalizeRelativePath(folderPath);
 
-        // אכיפת Invariant: בדיקת הרשאה לפני כל פעולת I/O על תוכן התיקייה
-        await _passwordService.EnsureAuthorizedAsync(relativePath, password, cancellationToken);
+        // אכיפת Invariant: בדיקת הרשאה לפני כל פעולת I/O על תוכן התיקייה (עוקף רק למנהל מלא)
+        if (!bypassPassword)
+        {
+            await _passwordService.EnsureAuthorizedAsync(relativePath, password, cancellationToken);
+        }
 
         string fullPath = Path.Combine(_lessonsRootDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
         ValidateInsideLessonsRoot(fullPath);
@@ -241,10 +280,16 @@ public class FolderTreeService : IFolderTreeService, IDisposable
             IsPasswordProtected = isProtected
         };
 
-        // טעינת קבצי השיעורים בתיקייה זו כולל משך שמע (מורשה - לאחר EnsureAuthorizedAsync)
-        node.Files = LoadAudioFilesFromDirectory(fullPath, relativePath, includeDuration: true);
+        // טעינת קבצי השיעורים בתיקייה זו ללא חסימה על פענוח אורך שמע (אסינכרוני מה-UI)
+        node.Files = LoadAudioFilesFromDirectory(fullPath, relativePath, includeDuration: false);
 
-        // טעינת תתי-התיקיות הישירות (ללא קבצים פנימיים)
+        if (!isProtected && _index.TryGetFolderStats(relativePath, out long curSize, out int curCount))
+        {
+            node.IndexedSizeBytes = curSize;
+            node.IndexedFileCount = curCount;
+        }
+
+        // טעינת תתי-התיקיות הישירות (ללא קבצים פנימיים; גודל ב-O(1) מהאינדקס עבור תיקיות לא מוגנות)
         foreach (var subDir in dirInfo.EnumerateDirectories())
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -253,13 +298,22 @@ public class FolderTreeService : IFolderTreeService, IDisposable
                 : $"{relativePath}/{subDir.Name}";
 
             bool subProtected = await _passwordService.IsFolderProtectedAsync(subRelativePath, cancellationToken);
+            long? indexedSize = null;
+            int? indexedCount = null;
+            if (!subProtected && _index.TryGetFolderStats(subRelativePath, out long sBytes, out int sCount))
+            {
+                indexedSize = sBytes;
+                indexedCount = sCount;
+            }
 
             node.SubFolders.Add(new FolderNode
             {
                 Name = subDir.Name,
                 RelativePath = subRelativePath,
                 FullPath = subDir.FullName,
-                IsPasswordProtected = subProtected
+                IsPasswordProtected = subProtected,
+                IndexedSizeBytes = indexedSize,
+                IndexedFileCount = indexedCount
             });
         }
 
@@ -523,6 +577,12 @@ public class FolderTreeService : IFolderTreeService, IDisposable
         if (trimmedQuery.Length < 4)
         {
             return new SearchTreeResult();
+        }
+
+        // אם האינדקס המרכזי כבר מוכן - מחזירים ישירות ממנו ב-O(1)
+        if (_index.HasSnapshot)
+        {
+            return _index.Search(trimmedQuery);
         }
 
         var catalog = await GetOrBuildSearchCatalogAsync(cancellationToken);
@@ -891,7 +951,7 @@ public class FolderTreeService : IFolderTreeService, IDisposable
     public void Dispose()
     {
         _pathProvider.LessonsRootChanged -= OnLessonsRootChanged;
-        _passwordService.PasswordSettingsChanged -= InvalidateSearchCache;
+        _passwordService.PasswordSettingsChanged -= OnPasswordSettingsChanged;
         lock (_watcherLock)
         {
             _debounceTimer?.Dispose();
@@ -899,6 +959,7 @@ public class FolderTreeService : IFolderTreeService, IDisposable
             _watcher?.Dispose();
             _watcher = null;
         }
+        _index.Dispose();
         _cacheLock.Dispose();
         _treeCacheLock.Dispose();
     }

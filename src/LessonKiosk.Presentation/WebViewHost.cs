@@ -421,8 +421,8 @@ public class WebViewHost : IDisposable
 
         if (target == NavigationTarget.Admin)
         {
-            // Admin page is allowed if either explicitly authorized by code token OR if currently in Admin Mode
-            if (_adminNavigationAuthorized || _adminExitGate.IsInAdminMode)
+            // Admin page is allowed if either explicitly authorized by code token OR if currently authenticated (FullAdmin or PriEtzChaim)
+            if (_adminNavigationAuthorized || _adminExitGate.IsAuthenticated)
             {
                 _adminNavigationAuthorized = false; // consume the token if set
             }

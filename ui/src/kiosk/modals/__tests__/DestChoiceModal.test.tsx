@@ -159,8 +159,8 @@ describe('DestChoiceModal Component', () => {
     expect(select).toBeInTheDocument()
 
     // Expect formatted total size and label, and NOT "פנוי"
-    expect(screen.getByText('SanDisk (E:) - 16 GB')).toBeInTheDocument()
-    expect(screen.getByText('Kingston (F:) - 32 GB')).toBeInTheDocument()
+    expect(screen.getByText('SanDisk (E:) - 16 ג"ב')).toBeInTheDocument()
+    expect(screen.getByText('Kingston (F:) - 32 ג"ב')).toBeInTheDocument()
     expect(select).not.toHaveTextContent('פנוי')
 
     fireEvent.change(select, { target: { value: 'F:' } })

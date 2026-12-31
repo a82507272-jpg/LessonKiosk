@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   FolderTree,
   Inbox,
+  FileText,
   Settings,
   ScrollText,
   Lock,
@@ -23,6 +24,7 @@ import {
   DashboardPane,
   FoldersPane,
   RequestsPane,
+  PriEtzChaimImportPane,
   SettingsPane,
   LogsPane,
 } from '@/admin/panes'
@@ -37,6 +39,7 @@ const NAV_ITEMS: Array<{
   { pane: 'dashboard', label: 'לוח בקרה', icon: LayoutDashboard },
   { pane: 'folders', label: 'ניהול תיקיות', icon: FolderTree },
   { pane: 'requests', label: 'בקשות שיעורים', icon: Inbox },
+  { pane: 'priEtzChaim', label: 'פרי עץ חיים', icon: FileText },
   { pane: 'settings', label: 'הגדרות מערכת', icon: Settings },
   { pane: 'logs', label: 'יומן פעילות', icon: ScrollText },
 ]
@@ -46,6 +49,7 @@ export function AdminApp() {
     init,
     activePane,
     setActivePane,
+    adminRole,
     drives,
     pendingRequests,
     activeAudioRequest,
@@ -56,6 +60,7 @@ export function AdminApp() {
     requestMaintenanceExit,
     systemInfo,
     appConfig,
+    isImporting,
   } = useAdminStore()
 
   // Initialize store and push listeners
@@ -104,6 +109,7 @@ export function AdminApp() {
   } = useInactivityTimer({
     timeoutMs: 300_000, // 5 minutes
     countdownSeconds: 20,
+    isPaused: isImporting,
     onTimeout: handleInactivityTimeout,
   })
 
@@ -119,6 +125,9 @@ export function AdminApp() {
 
   // Render current pane
   const renderPane = () => {
+    if (adminRole === 'priEtzChaim') {
+      return <PriEtzChaimImportPane />
+    }
     switch (activePane) {
       case 'dashboard':
         return <DashboardPane />
@@ -126,6 +135,8 @@ export function AdminApp() {
         return <FoldersPane />
       case 'requests':
         return <RequestsPane />
+      case 'priEtzChaim':
+        return <PriEtzChaimImportPane />
       case 'settings':
         return <SettingsPane />
       case 'logs':
@@ -133,6 +144,40 @@ export function AdminApp() {
       default:
         return <DashboardPane />
     }
+  }
+
+  if (adminRole === 'priEtzChaim') {
+    return (
+      <KeyboardProvider>
+        <div className="flex h-screen w-screen flex-col overflow-hidden bg-background font-sans text-foreground select-none" dir="rtl">
+          <header className="flex items-center justify-between border-b border-border bg-card px-4 py-3 shadow-xs shrink-0">
+            <div className="flex items-center gap-3">
+              <img src="/assets/crest.png" alt="שמעתא" className="h-8 w-8 object-contain" onError={(e) => { e.currentTarget.style.display = 'none' }} />
+              <div>
+                <h1 className="text-base font-extrabold text-foreground">פרי עץ חיים — ממשק ייבוא</h1>
+                <p className="text-xs text-muted-foreground">החלפת תיקיית המסמכים מתוך כונן USB</p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => logoutAdmin()}
+              className="gap-2 h-10 px-4 text-xs font-semibold"
+            >
+              <Lock className="h-4 w-4 text-primary" />
+              <span>חזרה לקיוסק</span>
+            </Button>
+          </header>
+
+          <main className="flex-1 overflow-y-auto bg-muted/10 p-4 sm:p-6">
+            <PriEtzChaimImportPane />
+          </main>
+
+          <StatusBar currentDrive={drives[0]} className="z-30 shrink-0" />
+          <OnScreenKeyboard />
+        </div>
+      </KeyboardProvider>
+    )
   }
 
   return (

@@ -42,7 +42,7 @@ describe('MainView Component', () => {
 
     expect(screen.getByText('בחירת שיעורים והעתקה ל-USB')).toBeInTheDocument()
     expect(screen.getByText('הגשת שיעור חדש מעמדתך')).toBeInTheDocument()
-    expect(screen.getByText(/7.5 GB/)).toBeInTheDocument()
+    expect(screen.getByText(/7.5 ג"ב/)).toBeInTheDocument()
   })
 
   it('requires at least 4 characters for search and shows warning', async () => {

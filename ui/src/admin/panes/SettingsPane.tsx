@@ -21,10 +21,12 @@ import { AnnouncementRenderer } from '@/components/Announcement'
 export function SettingsPane() {
   const {
     appConfig,
+    systemInfo,
     setLessonsRoot,
     pickFolder,
     pickAnnouncementFile,
     changeAdminPassword,
+    changePriEtzChaimPassword,
     changeContentPassword,
     updateConfig,
   } = useAdminStore()
@@ -36,6 +38,7 @@ export function SettingsPane() {
   // Passwords State
   const [newAdminPwd, setNewAdminPwd] = React.useState<string>('')
   const [newContentPin, setNewContentPin] = React.useState<string>('')
+  const [newPecPwd, setNewPecPwd] = React.useState<string>('')
 
   // Policy State
   const [isPolicyBlocked, setIsPolicyBlocked] = React.useState<boolean>(false)
@@ -145,6 +148,29 @@ export function SettingsPane() {
     } catch (e: any) {
       setNotification({
         title: 'שגיאה בעדכון קוד אחראי',
+        message: e.message || 'הפעולה נכשלה.',
+        type: 'error',
+      })
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleSavePecPassword = async (password: string | null) => {
+    setIsLoading(true)
+    try {
+      await changePriEtzChaimPassword(password)
+      setNewPecPwd('')
+      setNotification({
+        title: 'סיסמת פרי עץ חיים עודכנה',
+        message: password
+          ? 'סיסמת אחראי "פרי עץ חיים" הוגדרה בהצלחה.'
+          : 'סיסמת אחראי "פרי עץ חיים" הושבתה.',
+        type: 'success',
+      })
+    } catch (e: any) {
+      setNotification({
+        title: 'שגיאה בעדכון סיסמה',
         message: e.message || 'הפעולה נכשלה.',
         type: 'error',
       })
@@ -372,6 +398,49 @@ export function SettingsPane() {
                 >
                   עדכן
                 </Button>
+              </div>
+            </div>
+
+            {/* Pri Etz Chaim Admin Password */}
+            <div className="space-y-2 rounded-lg border border-border p-4 md:col-span-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-sm font-semibold text-foreground">סיסמת אחראי "פרי עץ חיים":</label>
+                <span className={`text-xs font-semibold ${systemInfo?.hasPriEtzChaimPassword ? 'text-emerald-600' : 'text-muted-foreground'}`}>
+                  {systemInfo?.hasPriEtzChaimPassword ? 'פעילה' : 'מושבתת (לא הוגדרה)'}
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                מאפשרת כניסה ישירה למסך ייבוא והחלפת תיקיית "פרי עץ חיים" בלבד (ללא גישה לשאר ההגדרות).
+              </p>
+              <div className="flex flex-wrap items-center gap-2 pt-2">
+                <Input
+                  type="password"
+                  value={newPecPwd}
+                  onChange={(e) => setNewPecPwd(e.target.value)}
+                  placeholder="סיסמה חדשה לאחראי פרי עץ חיים"
+                  className="h-10 text-sm flex-1 min-w-[200px]"
+                  dir="ltr"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => handleSavePecPassword(newPecPwd.trim())}
+                  disabled={!newPecPwd.trim() || isLoading}
+                  className="h-10 shrink-0 touch-manipulation"
+                >
+                  {systemInfo?.hasPriEtzChaimPassword ? 'עדכן' : 'הגדר'}
+                </Button>
+                {systemInfo?.hasPriEtzChaimPassword && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => handleSavePecPassword(null)}
+                    disabled={isLoading}
+                    className="h-10 shrink-0 text-destructive hover:bg-destructive/10 touch-manipulation"
+                  >
+                    השבת סיסמה
+                  </Button>
+                )}
               </div>
             </div>
           </div>

@@ -1,6 +1,6 @@
 import * as React from 'react'
 
-export type KeyboardLayout = 'he' | 'en' | 'numeric'
+export type KeyboardLayout = 'he' | 'he-alpha' | 'en' | 'numeric'
 
 export interface KeyboardContextValue {
   isOpen: boolean

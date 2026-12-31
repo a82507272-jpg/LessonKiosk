@@ -11,8 +11,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FileExplorer } from '@/components/FileExplorer'
 import { bridge } from '@/bridge/WebBridgeClient'
-import type { FolderNode, LessonFile, UsbDriveInfo } from '@/bridge/bridgeTypes'
-import { formatDriveOptionLabel } from '@/lib/utils'
+import type { FolderNode, LessonFile, UsbDestinationScope, UsbDriveInfo } from '@/bridge/bridgeTypes'
+import { formatDriveOptionLabel, formatHebrewSize } from '@/lib/utils'
 import {
   FolderPlus,
   Edit2,
@@ -30,6 +30,8 @@ export interface UsbOrganizerModalProps {
   connectedDrives?: UsbDriveInfo[]
   onSelectDrive?: (drive: UsbDriveInfo) => void
   defaultFolderName?: string
+  scope?: UsbDestinationScope
+  itemTypeLabel?: string
   onClose: () => void
 }
 
@@ -39,6 +41,8 @@ export const UsbOrganizerModal: React.FC<UsbOrganizerModalProps> = ({
   connectedDrives,
   onSelectDrive,
   defaultFolderName = 'שיעורים שהועתקו',
+  scope = 'lessons',
+  itemTypeLabel = 'שיעורים',
   onClose,
 }) => {
   const [managedRoot, setManagedRoot] = React.useState<string>('')
@@ -65,7 +69,7 @@ export const UsbOrganizerModal: React.FC<UsbOrganizerModalProps> = ({
       const initRoot = async () => {
         setIsLoading(true)
         try {
-          const res = await bridge.send('resolveUsbDestination', { driveLetter })
+          const res = await bridge.send('resolveUsbDestination', { driveLetter, scope })
           const root = res?.destinationPath || `${driveLetter.replace(/[\\/]+$/, '')}\\${defaultFolderName}`
           setManagedRoot(root)
           setCurrentPath(root)
@@ -79,7 +83,7 @@ export const UsbOrganizerModal: React.FC<UsbOrganizerModalProps> = ({
       }
       initRoot()
     }
-  }, [open, driveLetter, defaultFolderName])
+  }, [open, driveLetter, defaultFolderName, scope])
 
   // Load contents of targetPath clamped to managedRoot
   const loadFolder = React.useCallback(async (targetPath: string, root: string) => {
@@ -121,7 +125,7 @@ export const UsbOrganizerModal: React.FC<UsbOrganizerModalProps> = ({
           fileExtension: f.fileExtension,
           lastModified: f.lastModified,
           formattedDuration: f.duration || '--',
-          formattedSize: `${((f.sizeBytes || 0) / (1024 * 1024)).toFixed(1)} MB`,
+          formattedSize: formatHebrewSize(f.sizeBytes || 0),
         }))
 
         setFolders(mappedFolders)
@@ -268,7 +272,7 @@ export const UsbOrganizerModal: React.FC<UsbOrganizerModalProps> = ({
                 )}
               </DialogTitle>
               <DialogDescription className="text-xs text-slate-500 mt-1">
-                ניהול, סידור ומחיקת השיעורים השמורים בתיקייה &apos;{defaultFolderName}&apos;
+                ניהול, סידור ומחיקת ה{itemTypeLabel} השמורים בתיקייה &apos;{defaultFolderName}&apos;
               </DialogDescription>
             </div>
             <Button

@@ -44,15 +44,17 @@ export function AdminConfirmDialog({
         </DialogHeader>
 
         <DialogFooter className="mt-6 flex flex-row items-center justify-end gap-3 sm:justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onCancel}
-            disabled={isLoading}
-            className="min-h-[44px] min-w-[90px] touch-manipulation"
-          >
-            {cancelText}
-          </Button>
+          {cancelText && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onCancel}
+              disabled={isLoading}
+              className="min-h-[44px] min-w-[90px] touch-manipulation"
+            >
+              {cancelText}
+            </Button>
+          )}
           <Button
             type="button"
             variant={isDestructive ? 'destructive' : 'default'}

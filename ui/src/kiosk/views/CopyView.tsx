@@ -35,6 +35,7 @@ export const CopyView: React.FC<CopyViewProps> = ({ onFolderPasswordRequired }) 
     setSelectedItems,
     clearSelection,
     unlockedFolders,
+    folderPasswords,
     isCopying,
     startCopy,
     appendCopy,
@@ -53,15 +54,32 @@ export const CopyView: React.FC<CopyViewProps> = ({ onFolderPasswordRequired }) 
 
   const reqCounterRef = React.useRef(0)
 
+  const findFolderPassword = React.useCallback(
+    (targetPath: string): string | undefined => {
+      let norm = targetPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+      while (norm) {
+        const pwd = folderPasswords.get(norm)
+        if (pwd) return pwd
+        const idx = norm.lastIndexOf('/')
+        if (idx < 0) break
+        norm = norm.substring(0, idx)
+      }
+      return undefined
+    },
+    [folderPasswords],
+  )
+
   // Direct load single folder without recursion
   const loadFolder = React.useCallback(async (targetPath: string) => {
     const reqId = ++reqCounterRef.current
     setIsLoading(true)
     setLoadError(null)
     try {
+      const password = findFolderPassword(targetPath)
       const res = await bridge.send('browseFolder', {
         path: targetPath,
         mode: 'both',
+        ...(password ? { password } : {}),
       })
 
       if (reqId !== reqCounterRef.current) return
@@ -75,7 +93,9 @@ export const CopyView: React.FC<CopyViewProps> = ({ onFolderPasswordRequired }) 
           isPasswordProtected: f.isProtected,
           subFolders: [],
           files: [],
-          fileCount: 0,
+          fileCount: f.totalFileCount ?? 0,
+          indexedSizeBytes: f.isProtected ? null : (f.totalSizeBytes ?? null),
+          indexedFileCount: f.isProtected ? null : (f.totalFileCount ?? null),
         }))
 
         const mappedFiles: LessonFile[] = (res.files || []).map((f) => ({
@@ -91,6 +111,24 @@ export const CopyView: React.FC<CopyViewProps> = ({ onFolderPasswordRequired }) 
 
         setFolders(mappedFolders)
         setFiles(mappedFiles)
+
+        const missingDurationPaths = mappedFiles
+          .filter((f) => !f.formattedDuration || f.formattedDuration === '--')
+          .map((f) => f.relativePath)
+        if (missingDurationPaths.length > 0) {
+          bridge
+            .send('getAudioDurations', { paths: missingDurationPaths })
+            .then((durRes) => {
+              if (reqId !== reqCounterRef.current || !durRes?.durations) return
+              setFiles((prev) =>
+                prev.map((file) => {
+                  const d = durRes.durations[file.relativePath]
+                  return d ? { ...file, formattedDuration: d } : file
+                }),
+              )
+            })
+            .catch(() => {})
+        }
       }
     } catch (err) {
       if (reqId === reqCounterRef.current) {
@@ -104,7 +142,7 @@ export const CopyView: React.FC<CopyViewProps> = ({ onFolderPasswordRequired }) 
         setIsLoading(false)
       }
     }
-  }, [])
+  }, [findFolderPassword])
 
   const handleNavigate = (targetPath: string) => {
     clearSelection()
@@ -284,7 +322,7 @@ export const CopyView: React.FC<CopyViewProps> = ({ onFolderPasswordRequired }) 
                 : `${selectedFilesCount} קבצים נבחרו`}
             </span>
             <span className="text-xs text-slate-500 font-medium block">
-              סך הכל: <strong>{selectedMb} MB</strong>
+              סך הכל: <strong>{selectedMb} מ&quot;ב</strong>
             </span>
           </div>
 
@@ -295,15 +333,15 @@ export const CopyView: React.FC<CopyViewProps> = ({ onFolderPasswordRequired }) 
             {isSpaceExceeded ? (
               <div className="flex items-center gap-1.5 text-xs font-bold text-rose-600 bg-rose-50 px-2.5 py-1 rounded-xl border border-rose-200 animate-pulse">
                 <AlertOctagon className="w-4 h-4 shrink-0" />
-                <span>חריגה משטח פנוי! חסרים כ-{excessMb} MB</span>
+                <span>חריגה משטח פנוי! חסרים כ-{excessMb} מ&quot;ב</span>
               </div>
             ) : availableBytes > 0 ? (
               <div>
                 <span className="text-xs font-bold text-emerald-700 block leading-tight">
-                  פנוי ב-USB: {(availableBytes / (1024 * 1024 * 1024)).toFixed(1)} GB
+                  פנוי ב-USB: {(availableBytes / (1024 * 1024 * 1024)).toFixed(1)} ג&quot;ב
                 </span>
                 <span className="text-[11px] text-slate-400 font-medium block">
-                  יישארו כ-{remainingAfterCopyGb} GB לאחר העתקה
+                  יישארו כ-{remainingAfterCopyGb} ג&quot;ב לאחר העתקה
                 </span>
               </div>
             ) : null}

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Delete, Eye, EyeOff, Lock, X } from 'lucide-react'
+import { Delete, Eye, EyeOff, Keyboard, Lock, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 export interface PinPadModalProps {
@@ -11,6 +11,10 @@ export interface PinPadModalProps {
   cancelText?: string
   maxLength?: number
   mask?: boolean
+  inputDir?: 'ltr' | 'rtl'
+  emptyErrorMessage?: string
+  icon?: React.ReactNode
+  allowAlphanumericKeyboard?: boolean
   error?: string | null
   onSubmit: (pin: string) => void | Promise<void>
   onCancel: () => void
@@ -25,6 +29,10 @@ export function PinPadModal({
   cancelText = 'ביטול',
   maxLength = 20,
   mask = true,
+  inputDir,
+  emptyErrorMessage = 'אנא הזן סיסמה',
+  icon,
+  allowAlphanumericKeyboard = false,
   error = null,
   onSubmit,
   onCancel,
@@ -35,6 +43,7 @@ export function PinPadModal({
 
   const inputRef = React.useRef<HTMLInputElement>(null)
   const [showPassword, setShowPassword] = React.useState<boolean>(!mask)
+  const [useLetterKeyboard, setUseLetterKeyboard] = React.useState<boolean>(false)
   const [isSubmitting, setIsSubmitting] = React.useState<boolean>(false)
   const [localError, setLocalError] = React.useState<string | null>(null)
   const [isShaking, setIsShaking] = React.useState<boolean>(false)
@@ -48,6 +57,7 @@ export function PinPadModal({
       setIsSubmitting(false)
       setIsShaking(false)
       setShowPassword(!mask)
+      setUseLetterKeyboard(false)
 
       const timer = setTimeout(() => {
         inputRef.current?.focus()
@@ -93,7 +103,7 @@ export function PinPadModal({
     if (isSubmitting) return
     const currentPin = pinRef.current
     if (!currentPin) {
-      setLocalError('אנא הזן סיסמה')
+      setLocalError(emptyErrorMessage)
       setIsShaking(true)
       setTimeout(() => setIsShaking(false), 500)
       inputRef.current?.focus()
@@ -112,7 +122,7 @@ export function PinPadModal({
     } finally {
       setIsSubmitting(false)
     }
-  }, [isSubmitting, onSubmit])
+  }, [isSubmitting, onSubmit, emptyErrorMessage])
 
   // Global keyboard listeners for Enter, Escape, or when focus is outside the input
   React.useEffect(() => {
@@ -163,7 +173,9 @@ export function PinPadModal({
 
       {/* Dialog box */}
       <div
-        className={`relative z-10 w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl transition-all flex flex-col items-center ${
+        className={`relative z-10 w-full ${
+          useLetterKeyboard ? 'max-w-lg' : 'max-w-sm'
+        } rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl transition-all flex flex-col items-center ${
           isShaking ? 'animate-bounce' : 'animate-in zoom-in-95 duration-200'
         }`}
       >
@@ -177,9 +189,9 @@ export function PinPadModal({
           <X className="w-5 h-5" />
         </button>
 
-        {/* Lock Icon & Title */}
+        {/* Icon & Title */}
         <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center mb-3 shadow-inner">
-          <Lock className="w-6 h-6" />
+          {icon ?? <Lock className="w-6 h-6" />}
         </div>
 
         <h3 id="pin-modal-title" className="text-xl font-bold text-slate-900 text-center tracking-tight">
@@ -199,6 +211,8 @@ export function PinPadModal({
               ref={inputRef}
               data-testid="pin-input"
               type={showPassword ? 'text' : 'password'}
+              dir={inputDir}
+              data-keyboard={useLetterKeyboard ? 'en' : undefined}
               value={pin}
               onChange={(e) => {
                 const val = e.target.value.slice(0, maxLength)
@@ -224,21 +238,43 @@ export function PinPadModal({
                   : 'border-slate-200 text-slate-800'
               }`}
             />
-            {/* Eye toggle button */}
-            <button
-              type="button"
-              onClick={() => {
-                setShowPassword((prev) => !prev)
-                inputRef.current?.focus()
-              }}
-              tabIndex={-1}
-              className="absolute left-3 p-1.5 text-slate-400 hover:text-slate-600 rounded-lg transition-colors"
-              title={showPassword ? 'הסתר סיסמה' : 'הצג סיסמה'}
-              aria-label={showPassword ? 'הסתר סיסמה' : 'הצג סיסמה'}
-            >
-              {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-            </button>
+            {/* Eye toggle button (only when masked) */}
+            {mask && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPassword((prev) => !prev)
+                  inputRef.current?.focus()
+                }}
+                tabIndex={-1}
+                className="absolute left-3 p-1.5 text-slate-400 hover:text-slate-600 rounded-lg transition-colors"
+                title={showPassword ? 'הסתר סיסמה' : 'הצג סיסמה'}
+                aria-label={showPassword ? 'הסתר סיסמה' : 'הצג סיסמה'}
+              >
+                {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+              </button>
+            )}
           </div>
+
+          {allowAlphanumericKeyboard && (
+            <div className="mt-2 flex justify-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setUseLetterKeyboard((prev) => !prev)
+                  setTimeout(() => inputRef.current?.focus(), 20)
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                  useLetterKeyboard
+                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <Keyboard className="w-3.5 h-3.5" />
+                <span>{useLetterKeyboard ? 'מקלדת אותיות פעילה (דרכון)' : 'הזנת אותיות (דרכון)'}</span>
+              </button>
+            </div>
+          )}
 
           {localError && (
             <p className="mt-1.5 text-center text-xs font-semibold text-red-500 animate-in fade-in">
@@ -247,7 +283,61 @@ export function PinPadModal({
           )}
         </div>
 
-        {/* 3x4 Numpad Grid (LTR layout: 1 2 3 from left to right) */}
+        {/* Built-in Alphanumeric Touch Keyboard (for passports) OR 3x4 Numpad */}
+        {allowAlphanumericKeyboard && useLetterKeyboard ? (
+          <div dir="ltr" className="w-full space-y-2" data-testid="pin-alpha-keyboard">
+            {[
+              ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
+              ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
+              ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'],
+              ['Z', 'X', 'C', 'V', 'B', 'N', 'M'],
+            ].map((row, rowIdx) => (
+              <div key={rowIdx} className="flex justify-center gap-1.5">
+                {row.map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => {
+                      appendChar(key)
+                      inputRef.current?.focus()
+                    }}
+                    className="h-11 min-w-[34px] flex-1 max-w-[44px] rounded-xl bg-slate-50 text-base font-bold text-slate-800 border border-slate-200 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-600 active:bg-blue-100 active:scale-[0.96] transition-all flex items-center justify-center shadow-xs"
+                  >
+                    {key}
+                  </button>
+                ))}
+                {rowIdx === 3 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearAll()
+                        inputRef.current?.focus()
+                      }}
+                      className="h-11 px-3 rounded-xl bg-slate-100 text-xs font-bold text-slate-600 border border-slate-200 hover:bg-slate-200 active:scale-[0.96] transition-all"
+                      title="נקה הכל"
+                      aria-label="נקה הכל"
+                    >
+                      C
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        removeLastChar()
+                        inputRef.current?.focus()
+                      }}
+                      className="h-11 px-3 rounded-xl bg-amber-50 text-amber-600 border border-amber-200 hover:bg-amber-100 active:scale-[0.96] transition-all flex items-center justify-center"
+                      title="מחק תו אחרון"
+                      aria-label="מחק תו אחרון"
+                    >
+                      <Delete className="w-5 h-5" />
+                    </button>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
         <div dir="ltr" className="grid grid-cols-3 gap-2.5 w-full">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
             <button
@@ -305,6 +395,7 @@ export function PinPadModal({
             <Delete className="w-6 h-6" />
           </button>
         </div>
+        )}
 
         {/* Action Buttons Row */}
         <div className="grid grid-cols-2 gap-3 w-full mt-5">

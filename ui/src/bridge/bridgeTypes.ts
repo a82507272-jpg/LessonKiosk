@@ -58,6 +58,8 @@ export interface FolderNode {
   subFolders: FolderNode[]
   files: LessonFile[]
   fileCount: number
+  indexedSizeBytes?: number | null
+  indexedFileCount?: number | null
 }
 
 export interface FolderSearchResult {
@@ -171,7 +173,11 @@ export interface AppDesignConfig {
   idleAnnouncementFileName: string
   idleAnnouncementAutoScroll: boolean
   idleAnnouncementScrollSpeed: number
+  priEtzChaimDestinationFolderName?: string
 }
+
+export type AdminRole = 'none' | 'admin' | 'priEtzChaim'
+export type UsbDestinationScope = 'lessons' | 'priEtzChaim'
 
 export type LogCategory = 'Copy' | 'Request' | 'Admin' | 'Security' | 'System'
 export type LogSeverity = 'Info' | 'Warning' | 'Error'
@@ -191,6 +197,8 @@ export interface SystemInfo {
   osVersion: string
   appVersion: string
   isDevMode?: boolean
+  adminRole?: AdminRole
+  hasPriEtzChaimPassword?: boolean
 }
 
 // --- 37 Command Types Map ---
@@ -209,11 +217,12 @@ export interface CommandPayloads {
     allowedUsbRoot?: string
     allowedExtensions?: string[]
   }
+  getAudioDurations: { paths: string[] }
   searchFolderTree: { query: string }
   createFolder: { parentPath: string; folderName: string; allowedUsbRoot?: string }
   renameEntry: { targetPath: string; newName: string; allowedUsbRoot?: string }
   deleteEntry: { targetPath: string; allowedUsbRoot?: string }
-  resolveUsbDestination: { driveLetter: string }
+  resolveUsbDestination: { driveLetter: string; scope?: UsbDestinationScope }
 
   // Group 3: Passwords & Protection (5)
   verifyFolderPassword: { folderPath: string; password?: string }
@@ -281,12 +290,37 @@ export interface CommandPayloads {
   logoutAdmin: void
   verifyAdminPassword: { password: string }
   changeAdminPassword: { newPassword: string }
+  changePriEtzChaimPassword: { newPassword: string | null }
   getConfig: void
   updateConfig: Partial<AppDesignConfig>
   getLogs: { category?: LogCategory; limit?: number; skip?: number }
   requestMaintenanceExit: { reason?: 'AdminRequested' | 'Upgrade' | 'Shutdown' }
   getSystemInfo: void
   openEmergencyExit: void
+
+  // Group 8: Pri Etz Chaim (9)
+  priEtzChaimGetStatus: void
+  priEtzChaimLookupById: { id: string }
+  priEtzChaimBrowse: { studentId: string; path?: string }
+  priEtzChaimGetFolderFiles: { studentId: string; folderPath?: string }
+  priEtzChaimStartCopy: {
+    studentId: string
+    targetDrive: string
+    files: Array<{ sourcePath: string; relativeDestinationPath?: string }>
+    destinationFolder?: string
+    duplicateAction?: 'Overwrite' | 'Skip' | 'Rename'
+  }
+  priEtzChaimAppendCopy: {
+    studentId: string
+    jobId?: string
+    targetDrive: string
+    files: Array<{ sourcePath: string; relativeDestinationPath?: string }>
+    destinationFolder?: string
+    duplicateAction?: 'Overwrite' | 'Skip' | 'Rename'
+  }
+  priEtzChaimBrowseUsb: { path?: string }
+  priEtzChaimPreviewImport: { sourceFolderPath: string }
+  priEtzChaimImportFolder: { sourceFolderPath: string }
 }
 
 export interface CommandReturns {
@@ -300,7 +334,14 @@ export interface CommandReturns {
   browseFolder: {
     currentPath: string
     isProtected: boolean
-    folders: Array<{ name: string; path: string; isProtected: boolean; subFolderCount: number }>
+    folders: Array<{
+      name: string
+      path: string
+      isProtected: boolean
+      subFolderCount: number
+      totalSizeBytes?: number | null
+      totalFileCount?: number | null
+    }>
     files: Array<{
       fileName: string
       relativePath: string
@@ -311,6 +352,7 @@ export interface CommandReturns {
       duration: string
     }>
   }
+  getAudioDurations: { durations: Record<string, string> }
   searchFolderTree: SearchTreeResult
   createFolder: { success: true }
   renameEntry: { success: true }
@@ -360,16 +402,66 @@ export interface CommandReturns {
   }
 
   // Group 7
-  loginAdmin: { success: boolean }
+  loginAdmin: { success: boolean; role?: AdminRole }
   logoutAdmin: { success: true }
   verifyAdminPassword: { isValid: boolean }
   changeAdminPassword: { success: true }
+  changePriEtzChaimPassword: { success: true; hasPassword: boolean }
   getConfig: AppDesignConfig
   updateConfig: { success: true }
   getLogs: LogEntry[]
   requestMaintenanceExit: { success: true; exiting: true }
   getSystemInfo: SystemInfo
   openEmergencyExit: { success: boolean }
+
+  // Group 8: Pri Etz Chaim
+  priEtzChaimGetStatus: { hasData: boolean; lastUpdatedUtc: string | null; studentCount: number }
+  priEtzChaimLookupById: {
+    found: boolean
+    normalizedId?: string | null
+    displayName?: string | null
+    lastUpdatedUtc?: string | null
+    error?: string | null
+  }
+  priEtzChaimBrowse: {
+    currentPath: string
+    folders: Array<{
+      name: string
+      path: string
+      isProtected: boolean
+      subFolderCount: number
+      totalSizeBytes?: number | null
+    }>
+    files: Array<{
+      fileName: string
+      relativePath: string
+      fullPath: string
+      sizeBytes: number
+      fileExtension: string
+      lastModified: string
+      duration: string
+    }>
+  }
+  priEtzChaimGetFolderFiles: LessonFile[]
+  priEtzChaimStartCopy: { jobId: string; status: string; totalFiles: number; totalBytes: number }
+  priEtzChaimAppendCopy: { jobId: string; status: string; totalFiles: number; totalBytes: number; addedCount: number }
+  priEtzChaimBrowseUsb: { currentPath: string; folders: Array<{ name: string; path: string }> }
+  priEtzChaimPreviewImport: {
+    validStudentCount: number
+    totalFileCount: number
+    totalBytes: number
+    missingIdFolders: string[]
+    duplicateIdGroups: Array<{ id: string; folderNames: string[] }>
+    emptyFolders: string[]
+  }
+  priEtzChaimImportFolder: {
+    success: boolean
+    validStudentCount: number
+    totalFileCount: number
+    totalBytes: number
+    lastUpdatedUtc: string | null
+    error?: string | null
+  }
 }
 
 export type ActionName = keyof CommandPayloads

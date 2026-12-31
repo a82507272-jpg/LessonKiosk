@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { bridge } from '@/bridge/WebBridgeClient'
 import type {
+  AdminRole,
   UsbDriveInfo,
   PendingRequest,
   FolderNode,
@@ -10,12 +11,14 @@ import type {
   LogCategory,
 } from '@/bridge/bridgeTypes'
 
-export type AdminPane = 'dashboard' | 'folders' | 'requests' | 'settings' | 'logs'
+export type AdminPane = 'dashboard' | 'folders' | 'requests' | 'priEtzChaim' | 'settings' | 'logs'
 
 export interface AdminState {
   // Navigation
   activePane: AdminPane
+  adminRole: AdminRole
   isLoading: boolean
+  isImporting: boolean
 
   // Data
   drives: UsbDriveInfo[]
@@ -33,6 +36,7 @@ export interface AdminState {
   // Actions
   init: () => () => void
   setActivePane: (pane: AdminPane) => void
+  setIsImporting: (isImporting: boolean) => void
   playAudio: (req: PendingRequest) => void
   closeAudio: () => void
 
@@ -59,6 +63,7 @@ export interface AdminState {
   pickFolder: (initialPath?: string) => Promise<string | null>
   pickAnnouncementFile: () => Promise<{ success: boolean; content?: string; fileType?: string; fileName?: string; error?: string }>
   changeAdminPassword: (newPassword: string) => Promise<boolean>
+  changePriEtzChaimPassword: (newPassword: string | null) => Promise<boolean>
   changeContentPassword: (newPassword: string) => Promise<boolean>
   updateConfig: (partial: Partial<AppDesignConfig>) => Promise<boolean>
 
@@ -80,7 +85,9 @@ export function countTreeFiles(node: FolderNode | null): number {
 
 export const useAdminStore = create<AdminState>((set, get) => ({
   activePane: 'dashboard',
+  adminRole: 'admin',
   isLoading: false,
+  isImporting: false,
 
   drives: [],
   pendingRequests: [],
@@ -94,21 +101,38 @@ export const useAdminStore = create<AdminState>((set, get) => ({
   activeAudioRequest: null,
 
   init: () => {
-    // Initial fetch of core admin data
+    // Initial fetch of core admin data (role-aware so PriEtzChaim does not trigger FullAdmin-only commands)
     const refreshAll = async () => {
       set({ isLoading: true })
       try {
-        const [drives, tree, requests, config, sysInfo] = await Promise.all([
+        const [drives, config, sysInfo] = await Promise.all([
           bridge.send('getConnectedDrives').catch(() => []),
-          bridge.send('getFolderTree', { includeFiles: false }).catch(() => null),
-          bridge.send('getPendingRequests').catch(() => []),
           bridge.send('getConfig').catch(() => null),
           bridge.send('getSystemInfo').catch(() => null),
+        ])
+
+        const role: AdminRole = sysInfo?.adminRole || 'admin'
+
+        if (role === 'priEtzChaim') {
+          set({
+            adminRole: role,
+            drives: drives || [],
+            appConfig: config,
+            systemInfo: sysInfo,
+            isLoading: false,
+          })
+          return
+        }
+
+        const [tree, requests] = await Promise.all([
+          bridge.send('getFolderTree', { includeFiles: false }).catch(() => null),
+          bridge.send('getPendingRequests').catch(() => []),
         ])
 
         const totalCount = countTreeFiles(tree)
 
         set({
+          adminRole: role,
           drives: drives || [],
           folderTree: tree,
           pendingRequests: requests || [],
@@ -131,7 +155,9 @@ export const useAdminStore = create<AdminState>((set, get) => ({
     }
 
     const onFolderTreeChanged = () => {
-      get().refreshFolderTree()
+      if (get().adminRole !== 'priEtzChaim') {
+        get().refreshFolderTree()
+      }
     }
 
     bridge.on('drivesChanged', onDrivesChanged)
@@ -142,6 +168,8 @@ export const useAdminStore = create<AdminState>((set, get) => ({
       bridge.off('folderTreeChanged', onFolderTreeChanged)
     }
   },
+
+  setIsImporting: (isImporting) => set({ isImporting }),
 
   setActivePane: (pane) => {
     set({ activePane: pane })
@@ -362,6 +390,25 @@ export const useAdminStore = create<AdminState>((set, get) => ({
       return true
     } catch (e) {
       console.error('changeAdminPassword failed:', e)
+      throw e
+    }
+  },
+
+  changePriEtzChaimPassword: async (newPassword) => {
+    try {
+      const res = await bridge.send('changePriEtzChaimPassword', { newPassword })
+      const currentSysInfo = get().systemInfo
+      if (currentSysInfo) {
+        set({
+          systemInfo: {
+            ...currentSysInfo,
+            hasPriEtzChaimPassword: Boolean(res?.hasPassword),
+          },
+        })
+      }
+      return true
+    } catch (e) {
+      console.error('changePriEtzChaimPassword failed:', e)
       throw e
     }
   },

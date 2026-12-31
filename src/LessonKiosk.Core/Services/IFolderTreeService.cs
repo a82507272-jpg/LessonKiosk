@@ -39,6 +39,11 @@ public interface IFolderTreeService
     Task<FolderNode> GetFolderAsync(string folderPath, string? password = null, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// מחזיר צומת תיקייה ספציפית כולל רשימת הקבצים המלאה שבה, עם אפשרות עקיפת סיסמה עבור מצב מנהל.
+    /// </summary>
+    Task<FolderNode> GetFolderAsync(string folderPath, string? password, bool bypassPassword, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// מחזיר את רשימת קובצי השיעורים בתיקייה מסוימת.
     /// אוכף בדיקת סיסמה (EnsureAuthorizedAsync) לפני שליפת הקבצים.
     /// </summary>

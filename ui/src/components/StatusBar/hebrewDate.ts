@@ -110,3 +110,45 @@ export function formatFullHebrewDate(date: Date = new Date()): FormattedHebrewDa
     gregorianFormatted,
   }
 }
+
+/**
+ * Formats a Date object as a Windows-safe Hebrew folder name without quotes, geresh, or slashes.
+ * E.g.: "כא טבת תשפז", "יד אדר א תשפז", or fallback "04-10-2026".
+ */
+export function formatCleanHebrewDateForFolder(date: Date = new Date()): string {
+  const { hebrewDate } = formatFullHebrewDate(date)
+  return hebrewDate
+    .replace(/['"\u05F3\u05F4]/g, '')
+    .replace(/[\\/]+/g, '-')
+    .replace(/[<>:|?*]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * Formats elapsed time since a past ISO timestamp with live seconds granularity.
+ * E.g.: "לפני 12 שניות", "לפני 4 דק׳ ו-09 שנ׳", "לפני 2 שע׳, 15 דק׳ ו-03 שנ׳".
+ */
+export function formatRelativeElapsedHebrew(iso?: string | null, nowMs: number = Date.now()): string {
+  if (!iso) return 'לא ידוע'
+  const ts = new Date(iso).getTime()
+  if (Number.isNaN(ts)) return 'לא ידוע'
+
+  const totalSec = Math.max(0, Math.floor((nowMs - ts) / 1000))
+  const days = Math.floor(totalSec / 86400)
+  const hours = Math.floor((totalSec % 86400) / 3600)
+  const minutes = Math.floor((totalSec % 3600) / 60)
+  const seconds = totalSec % 60
+  const pad = (n: number) => String(n).padStart(2, '0')
+
+  if (days >= 1) {
+    return `לפני ${days === 1 ? 'יום' : `${days} ימים`}, ${hours} שע׳, ${pad(minutes)} דק׳ ו-${pad(seconds)} שנ׳`
+  }
+  if (hours >= 1) {
+    return `לפני ${hours} שע׳, ${pad(minutes)} דק׳ ו-${pad(seconds)} שנ׳`
+  }
+  if (minutes >= 1) {
+    return `לפני ${minutes} דק׳ ו-${pad(seconds)} שנ׳`
+  }
+  return `לפני ${seconds} שניות`
+}

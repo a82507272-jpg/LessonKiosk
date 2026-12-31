@@ -77,7 +77,7 @@ export const CopyProgressModal: React.FC<CopyProgressModalProps> = ({
               <span className="text-slate-500">
                 {isUpload ? (
                   progress?.currentFileTotalBytes && progress.currentFileTotalBytes > 0
-                    ? `${((progress.currentFileBytesTransferred ?? 0) / (1024 * 1024)).toFixed(1)} מתוך ${(progress.currentFileTotalBytes / (1024 * 1024)).toFixed(1)} MB`
+                    ? `${((progress.currentFileBytesTransferred ?? 0) / (1024 * 1024)).toFixed(1)} מתוך ${(progress.currentFileTotalBytes / (1024 * 1024)).toFixed(1)} מ"ב`
                     : 'מעלה קובץ...'
                 ) : totalFiles > 0 ? (
                   `${currentIdx} מתוך ${totalFiles} קבצים`
@@ -99,7 +99,7 @@ export const CopyProgressModal: React.FC<CopyProgressModalProps> = ({
 
           {/* Stats Bar */}
           <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
-            <span>מהירות: <strong className="text-slate-700">{mbSpeed} MB/s</strong></span>
+            <span>מהירות: <strong className="text-slate-700">{mbSpeed} מ&quot;ב/שנ׳</strong></span>
             {timeRemaining && <span>{timeRemaining}</span>}
           </div>
         </div>

@@ -125,18 +125,20 @@ public class WebMessageRouter
             return SerializeResponse(messageId, action, false, null, $"פקודה לא מוכרת: '{action}'.", "CommandNotFound");
         }
 
-        // בדיקת הרשאת מנהל ברמת ה-Router (סעיף 5.1 בארכיטקטורה)
-        if (command.RequiresAdmin && !_adminExitGate.IsInAdminMode)
+        // בדיקת הרשאת תפקיד ברמת ה-Router (FullAdmin / PriEtzChaim / None)
+        if (_adminExitGate.CurrentRole < command.RequiredRole)
         {
             _ = _logService?.WriteLogAsync(new LogEntry
             {
                 Category = LogCategory.Security,
                 Severity = LogSeverity.Warning,
                 Action = "AdminPermissionDenied",
-                Message = $"נחסמה פקודת מנהל '{action}' במצב קיוסק",
+                Message = $"נחסמה פקודת '{action}' (נדרש תפקיד {command.RequiredRole}, בפועל {_adminExitGate.CurrentRole})",
                 Details = new Dictionary<string, string>
                 {
                     ["action"] = action,
+                    ["requiredRole"] = command.RequiredRole.ToString(),
+                    ["currentRole"] = _adminExitGate.CurrentRole.ToString(),
                     ["messageId"] = messageId
                 }
             });
@@ -146,7 +148,7 @@ public class WebMessageRouter
                 action,
                 false,
                 null,
-                "פעולה זו דורשת הרשאת מנהל ונחסמה במצב קיוסק.",
+                "פעולה זו דורשת הרשאת מנהל ונחסמה במצב הנוכחי.",
                 "AdminPermissionDenied");
         }
 

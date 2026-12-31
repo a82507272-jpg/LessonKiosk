@@ -45,6 +45,16 @@ public class FolderNode
     public int FileCount { get; set; }
 
     /// <summary>
+    /// גודל מצטבר (בבתים) מתוך אינדקס הרקע עבור תיקייה לא מוגנת, או null אם טרם אונדקס / תיקייה מוגנת.
+    /// </summary>
+    public long? IndexedSizeBytes { get; set; }
+
+    /// <summary>
+    /// כמות קבצים מצטברת מתוך אינדקס הרקע עבור תיקייה לא מוגנת, או null אם טרם אונדקס / תיקייה מוגנת.
+    /// </summary>
+    public int? IndexedFileCount { get; set; }
+
+    /// <summary>
     /// כמות כוללת של קבצים בתיקייה זו ובתתי-התיקיות שלה באופן רקורסיבי.
     /// שים לב: מסומן ב-JsonIgnore כדי למנוע רקורסיית ענק בריצת סיריאליזציה ל-Web.
     /// </summary>

@@ -247,7 +247,7 @@ public class WebBridgeTests : IDisposable
         var data = root.GetProperty("data");
         Assert.True(data.TryGetProperty("machineName", out var m) && !string.IsNullOrEmpty(m.GetString()));
         Assert.True(data.TryGetProperty("osVersion", out var o) && !string.IsNullOrEmpty(o.GetString()));
-        Assert.True(data.TryGetProperty("appVersion", out var a) && a.GetString() == "2.0.0");
+        Assert.True(data.TryGetProperty("appVersion", out var a) && a.GetString() == "3.0.0");
     }
 
     [Fact]
@@ -467,6 +467,40 @@ public class WebBridgeTests : IDisposable
     }
 
     [Fact]
+    public async Task BrowseFolderCommand_ProtectedFolder_AllowsFullAdminAndBlocksKiosk()
+    {
+        var passwordService = new FolderPasswordService(Path.Combine(_configDir, "pwd_protected.json"), _lessonsDir);
+        var treeService = new FolderTreeService(passwordService, _lessonsDir);
+
+        string protectedDir = Path.Combine(_lessonsDir, "SecretFolder");
+        Directory.CreateDirectory(protectedDir);
+        File.WriteAllText(Path.Combine(protectedDir, "shiur.mp3"), "audio");
+        await passwordService.SetFolderPasswordAsync("SecretFolder", "4321");
+
+        var gate = new AdminExitGate(pwd => pwd == "admin-secret");
+        var cmd = new BrowseFolderCommand(treeService, passwordService, gate);
+
+        var payload = JsonDocument.Parse(JsonSerializer.Serialize(new
+        {
+            path = "SecretFolder",
+            mode = "both"
+        })).RootElement;
+
+        // Kiosk mode: blocked without password
+        await Assert.ThrowsAsync<LessonKiosk.Core.Exceptions.UnauthorizedFolderAccessException>(
+            () => cmd.ExecuteAsync(payload));
+
+        // FullAdmin mode: allowed without folder password, still marked protected
+        Assert.Equal(AdminRole.FullAdmin, await gate.TryEnterRoleAsync("admin-secret"));
+        var result = await cmd.ExecuteAsync(payload);
+        Assert.NotNull(result);
+
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(result));
+        Assert.True(doc.RootElement.GetProperty("isProtected").GetBoolean());
+        Assert.Equal(1, doc.RootElement.GetProperty("files").GetArrayLength());
+    }
+
+    [Fact]
     public async Task VerifyContentPasswordCommand_And_ChangeContentPasswordCommand_WorkCorrectly()
     {
         var passwordService = new FolderPasswordService(Path.Combine(_configDir, "pwd_content.json"), _lessonsDir);
@@ -555,12 +589,12 @@ public class WebBridgeTests : IDisposable
     }
 
     [Fact]
-    public void WebBridge_All38Commands_RegisteredWithUniqueActions()
+    public void WebBridge_All49Commands_RegisteredWithUniqueActions()
     {
         using var sp = AppBootstrapper.BuildServiceProvider(_testRoot, isDevMode: true);
         var commands = sp.GetServices<IWebCommand>().ToList();
 
-        Assert.Equal(38, commands.Count);
+        Assert.Equal(49, commands.Count);
 
         var actions = commands.Select(c => c.Action).ToList();
         var uniqueActions = actions.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -577,7 +611,7 @@ public class WebBridgeTests : IDisposable
         var router = new WebMessageRouter(commands, adminGate);
 
         var adminCommands = commands.Where(c => c.RequiresAdmin).ToList();
-        Assert.Equal(15, adminCommands.Count);
+        Assert.Equal(16, adminCommands.Count);
 
         foreach (var cmd in adminCommands)
         {
@@ -595,6 +629,127 @@ public class WebBridgeTests : IDisposable
             Assert.False(root.GetProperty("success").GetBoolean(), $"Command '{cmd.Action}' should be blocked in kiosk mode.");
             Assert.Equal("AdminPermissionDenied", root.GetProperty("errorType").GetString());
         }
+    }
+
+    [Fact]
+    public async Task WebBridge_PriEtzChaimRole_BlocksFullAdminCommands_AllowsLogout()
+    {
+        using var sp = AppBootstrapper.BuildServiceProvider(_testRoot, isDevMode: false);
+        var commands = sp.GetServices<IWebCommand>().ToList();
+        var pwdService = sp.GetRequiredService<IAdminPasswordService>();
+        await pwdService.SetPriEtzChaimPasswordAsync("pec-pass");
+
+        var adminGate = sp.GetRequiredService<AdminExitGate>();
+        var role = await adminGate.TryEnterRoleAsync("pec-pass");
+        Assert.Equal(AdminRole.PriEtzChaim, role);
+        Assert.False(adminGate.IsInAdminMode);
+        Assert.True(adminGate.IsAuthenticated);
+
+        var router = sp.GetRequiredService<WebMessageRouter>();
+        var fullAdminCommands = commands.Where(c => c.RequiredRole == AdminRole.FullAdmin).ToList();
+        Assert.Equal(15, fullAdminCommands.Count);
+
+        foreach (var cmd in fullAdminCommands)
+        {
+            string reqJson = JsonSerializer.Serialize(new { id = $"pec-{cmd.Action}", action = cmd.Action, payload = new { } });
+            string respJson = await router.RouteMessageAsync(reqJson);
+            using var doc = JsonDocument.Parse(respJson);
+            Assert.False(doc.RootElement.GetProperty("success").GetBoolean(), $"FullAdmin command '{cmd.Action}' must be blocked for PriEtzChaim role.");
+            Assert.Equal("AdminPermissionDenied", doc.RootElement.GetProperty("errorType").GetString());
+        }
+
+        // Logout must succeed for PriEtzChaim role
+        string logoutJson = JsonSerializer.Serialize(new { id = "pec-logout", action = "logoutAdmin", payload = new { } });
+        string logoutResp = await router.RouteMessageAsync(logoutJson);
+        using var logoutDoc = JsonDocument.Parse(logoutResp);
+        Assert.True(logoutDoc.RootElement.GetProperty("success").GetBoolean());
+        Assert.Equal(AdminRole.None, adminGate.CurrentRole);
+    }
+
+    [Fact]
+    public async Task AdminPasswordService_PriEtzChaimPassword_LifecycleAndCollisionGuard()
+    {
+        string hashFile = Path.Combine(_configDir, "admin_hash_pec.json");
+        var svc = new AdminPasswordService(hashFile);
+
+        Assert.False(await svc.HasPriEtzChaimPasswordAsync());
+        Assert.False(await svc.VerifyPriEtzChaimPasswordAsync("anything"));
+
+        // Setting PriEtzChaim password equal to default FullAdmin password ("admin") must throw
+        await Assert.ThrowsAsync<InvalidOperationException>(() => svc.SetPriEtzChaimPasswordAsync(AdminPasswordService.DefaultInitialPassword));
+
+        // Setting a distinct PriEtzChaim password succeeds and persists across reload
+        await svc.SetPriEtzChaimPasswordAsync("pec-secret-1");
+        Assert.True(await svc.HasPriEtzChaimPasswordAsync());
+        Assert.True(await svc.VerifyPriEtzChaimPasswordAsync("pec-secret-1"));
+        Assert.False(await svc.VerifyAdminPasswordAsync("pec-secret-1"));
+
+        var reloaded = new AdminPasswordService(hashFile);
+        Assert.True(await reloaded.HasPriEtzChaimPasswordAsync());
+        Assert.True(await reloaded.VerifyPriEtzChaimPasswordAsync("pec-secret-1"));
+
+        // Setting FullAdmin password equal to PriEtzChaim password must throw
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reloaded.SetAdminPasswordAsync("pec-secret-1"));
+
+        // Clearing PriEtzChaim password disables it
+        await reloaded.SetPriEtzChaimPasswordAsync(null);
+        Assert.False(await reloaded.HasPriEtzChaimPasswordAsync());
+        Assert.False(await reloaded.VerifyPriEtzChaimPasswordAsync("pec-secret-1"));
+    }
+
+    [Fact]
+    public async Task FileCopyService_CustomSourceRootAndManagedDest_EnforcesIsolation()
+    {
+        string pecRoot = Path.Combine(_testRoot, "pri-etz-chaim", "student-1");
+        string otherStudent = Path.Combine(_testRoot, "pri-etz-chaim", "student-2");
+        string fakeUsb = Path.Combine(_testRoot, "usb");
+        Directory.CreateDirectory(pecRoot);
+        Directory.CreateDirectory(otherStudent);
+        Directory.CreateDirectory(fakeUsb);
+
+        string allowedFile = Path.Combine(pecRoot, "ch1.docx");
+        string otherFile = Path.Combine(otherStudent, "secret.docx");
+        await File.WriteAllBytesAsync(allowedFile, [1, 2, 3, 4]);
+        await File.WriteAllBytesAsync(otherFile, [9, 9, 9, 9]);
+
+        var freeSpace = new FreeSpaceCalculator(_ => 10_000_000);
+        var copyService = new FileCopyService(
+            freeSpace,
+            new DestinationLockRegistry(),
+            new DuplicateDetectionService(),
+            new FolderPasswordService(Path.Combine(_configDir, "fp.json"), _lessonsDir),
+            new CopyRecoveryService(),
+            _lessonsDir);
+
+        // 1. Default StartCopyJobAsync without allowedSourceRoot MUST reject pri-etz-chaim files
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            copyService.StartCopyJobAsync(fakeUsb, [(allowedFile, "ch1.docx")]));
+
+        // 2. With allowedSourceRoot = student-1, copying student-2's file MUST be rejected
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            copyService.StartCopyJobAsync(
+                fakeUsb,
+                [(otherFile, "secret.docx")],
+                allowedSourceRoot: pecRoot,
+                overrideManagedDestFolderName: "פרי עץ חיים"));
+
+        // 3. Copying student-1's file to "פרי עץ חיים\כא טבת תשפז" succeeds
+        string datedDest = Path.Combine(fakeUsb, "פרי עץ חיים", "כא טבת תשפז");
+        var job = await copyService.StartCopyJobAsync(
+            fakeUsb,
+            [(allowedFile, "ch1.docx")],
+            destinationFolder: datedDest,
+            allowedSourceRoot: pecRoot,
+            overrideManagedDestFolderName: "פרי עץ חיים");
+
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (job.IsActive && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(25);
+        }
+
+        Assert.Equal(CopyJobStatus.Completed, job.Status);
+        Assert.True(File.Exists(Path.Combine(datedDest, "ch1.docx")));
     }
 
     [Fact]

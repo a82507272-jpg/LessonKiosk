@@ -43,14 +43,19 @@ export function FoldersPane() {
   const [actionLoading, setActionLoading] = React.useState<boolean>(false)
   const [notification, setNotification] = React.useState<{ title: string; message: string; type: 'success' | 'error' } | null>(null)
 
+  const reqCounterRef = React.useRef(0)
+
   // Load contents of currentPath
   const loadFolder = React.useCallback(async (path: string) => {
+    const reqId = ++reqCounterRef.current
     setIsLoading(true)
     try {
       const res = await bridge.send('browseFolder', {
         path,
         mode: 'both',
       })
+
+      if (reqId !== reqCounterRef.current) return
 
       if (res) {
         setCurrentPath(res.currentPath || path)
@@ -63,7 +68,9 @@ export function FoldersPane() {
           isPasswordProtected: !!f.isProtected,
           subFolders: [],
           files: [],
-          fileCount: f.subFolderCount || 0,
+          fileCount: f.totalFileCount ?? (f.subFolderCount || 0),
+          indexedSizeBytes: f.isProtected ? null : (f.totalSizeBytes ?? null),
+          indexedFileCount: f.isProtected ? null : (f.totalFileCount ?? null),
         }))
 
         const mappedFiles: LessonFile[] = (res.files || []).map((f) => ({
@@ -73,13 +80,31 @@ export function FoldersPane() {
           sizeBytes: f.sizeBytes,
           fileExtension: f.fileExtension,
           lastModified: f.lastModified,
-          formattedDuration: '',
-          formattedSize: `${(f.sizeBytes / (1024 * 1024)).toFixed(1)} MB`,
+          formattedDuration: f.duration || '--',
+          formattedSize: `${(f.sizeBytes / (1024 * 1024)).toFixed(1)} מ"ב`,
         }))
 
         setCurrentFolders(mappedFolders)
         setCurrentFiles(mappedFiles)
         setSelectedPaths(new Set())
+
+        const missingDurationPaths = mappedFiles
+          .filter((f) => !f.formattedDuration || f.formattedDuration === '--')
+          .map((f) => f.relativePath)
+        if (missingDurationPaths.length > 0) {
+          bridge
+            .send('getAudioDurations', { paths: missingDurationPaths })
+            .then((durRes) => {
+              if (reqId !== reqCounterRef.current || !durRes?.durations) return
+              setCurrentFiles((prev) =>
+                prev.map((file) => {
+                  const d = durRes.durations[file.relativePath]
+                  return d ? { ...file, formattedDuration: d } : file
+                }),
+              )
+            })
+            .catch(() => {})
+        }
       }
     } catch (err: any) {
       console.error('browseFolder error in Admin FoldersPane:', err)

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using LessonKiosk.Enforcement;
 
 namespace LessonKiosk.Presentation.WebBridge;
 
@@ -13,9 +14,14 @@ public interface IWebCommand
     string Action { get; }
 
     /// <summary>
-    /// האם הפקודה דורשת הרשאת מנהל (נחסמת אם המערכת במצב קיוסק).
+    /// האם הפקודה דורשת הרשאת מנהל מלא (נחסמת אם המערכת אינה במצב FullAdmin).
     /// </summary>
     bool RequiresAdmin { get; }
+
+    /// <summary>
+    /// רמת התפקיד המינימלית הנדרשת להרצת הפקודה (ברירת מחדל נגזרת מ-RequiresAdmin).
+    /// </summary>
+    AdminRole RequiredRole => RequiresAdmin ? AdminRole.FullAdmin : AdminRole.None;
 
     /// <summary>
     /// ביצוע הפקודה.

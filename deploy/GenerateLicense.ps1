@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     יצירת קובץ רישיון (license.json) עבור מחשב הקיוסק הנוכחי.
 .DESCRIPTION
@@ -21,9 +21,16 @@ $HmacSecret = "I SWEAR BY MY LIFE AND MY LOVE OF IT THAT I WILL NEVER LIVE FOR T
 # ──────────────────────────────────────────────────────────────
 
 function Get-PrimaryMac {
-    $adapters = Get-CimInstance -ClassName Win32_NetworkAdapter -Filter "PhysicalAdapter=True AND NetEnabled=True" -ErrorAction SilentlyContinue
+    $adapters = Get-CimInstance -ClassName Win32_NetworkAdapter -Filter "PhysicalAdapter=True" -ErrorAction SilentlyContinue
+    $macs = @()
     foreach ($a in $adapters) {
-        if ($a.MACAddress) { return $a.MACAddress.Replace(":", "").ToUpper() }
+        if (-not [string]::IsNullOrWhiteSpace($a.MACAddress)) {
+            $macs += $a.MACAddress.Replace(":", "").Replace("-", "").ToUpperInvariant()
+        }
+    }
+    if ($macs.Count -gt 0) {
+        [System.Array]::Sort($macs, [System.StringComparer]::Ordinal)
+        return $macs[0]
     }
     return "NOMAC"
 }

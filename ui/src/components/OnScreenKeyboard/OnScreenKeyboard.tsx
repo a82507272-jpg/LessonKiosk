@@ -8,6 +8,12 @@ const LAYOUTS = {
     ['ז', 'ס', 'ב', 'ה', 'נ', 'מ', 'צ', 'ת', 'ץ', 'enter'],
     ['space'],
   ],
+  'he-alpha': [
+    ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט', 'backspace'],
+    ['י', 'כ', 'ך', 'ל', 'מ', 'ם', 'נ', 'ן', 'ס', 'ע'],
+    ['פ', 'ף', 'צ', 'ץ', 'ק', 'ר', 'ש', 'ת', '\'', 'enter'],
+    ['space'],
+  ],
   en: [
     ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', 'backspace'],
     ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
@@ -64,6 +70,17 @@ export function OnScreenKeyboard() {
           </button>
           <button
             type="button"
+            onClick={() => switchLayout('he-alpha')}
+            className={`px-4 py-1.5 text-sm font-bold rounded-lg transition-all ${
+              currentLayout === 'he-alpha'
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            א-ב
+          </button>
+          <button
+            type="button"
             onClick={() => switchLayout('en')}
             className={`px-4 py-1.5 text-sm font-bold rounded-lg transition-all ${
               currentLayout === 'en'
@@ -99,7 +116,7 @@ export function OnScreenKeyboard() {
 
       {/* Keys container */}
       <div
-        dir="ltr"
+        dir={currentLayout === 'he-alpha' ? 'rtl' : 'ltr'}
         data-testid="keyboard-keys-container"
         className={`w-full flex flex-col gap-2 items-center ${
           currentLayout === 'numeric' ? 'max-w-xs' : 'max-w-4xl'

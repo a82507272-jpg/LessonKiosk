@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { toHebrewGematriya, formatFullHebrewDate } from '../hebrewDate'
+import { toHebrewGematriya, formatFullHebrewDate, formatCleanHebrewDateForFolder } from '../hebrewDate'
 
 describe('hebrewDate utility', () => {
   it('converts numbers to Hebrew Gematriya with Gershayim', () => {
@@ -28,5 +28,11 @@ describe('hebrewDate utility', () => {
     expect(result.gregorianFormatted).toBe('16/10/2026')
     // Should contain Hebrew letters
     expect(/[\u0590-\u05FF]/.test(result.hebrewDate)).toBe(true)
+  })
+
+  it('formats clean Windows-safe Hebrew folder date without quotes or slashes', () => {
+    const clean = formatCleanHebrewDateForFolder(new Date('2026-10-16T12:00:00Z'))
+    expect(clean).toBeTruthy()
+    expect(clean).not.toMatch(/['"\u05F3\u05F4\\/<>:|?*]/)
   })
 })

@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { HardDrive, Laptop, Clock, Calendar, CheckCircle2, AlertCircle } from 'lucide-react'
 import { formatFullHebrewDate } from './hebrewDate'
+import { formatHebrewSize } from '@/lib/utils'
 import { bridge, WebBridgeClient } from '@/bridge/WebBridgeClient'
 import type { UsbDriveInfo, SystemInfo } from '@/bridge/bridgeTypes'
 
@@ -11,13 +12,12 @@ export interface StatusBarProps {
 }
 
 function formatBytes(bytes?: number): string {
-  if (!bytes || bytes <= 0) return '0 GB'
+  if (!bytes || bytes <= 0) return '0 ג"ב'
   const gb = bytes / (1024 * 1024 * 1024)
   if (gb >= 1) {
-    return `${gb.toFixed(1)} GB`
+    return `${gb.toFixed(1)} ג"ב`
   }
-  const mb = bytes / (1024 * 1024)
-  return `${mb.toFixed(0)} MB`
+  return formatHebrewSize(bytes, 1)
 }
 
 export function StatusBar({ currentDrive, bridgeClient, className = '' }: StatusBarProps) {

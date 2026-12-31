@@ -35,7 +35,9 @@ public interface IFileCopyService
         DuplicateAction duplicateAction = DuplicateAction.Overwrite,
         IProgress<CopyProgress>? progress = null,
         IReadOnlyDictionary<string, string>? folderPasswords = null,
-        string? destinationFolder = null);
+        string? destinationFolder = null,
+        string? allowedSourceRoot = null,
+        string? overrideManagedDestFolderName = null);
 
     /// <summary>
     /// מתחיל עבודת העתקה של תיקייה שלמה על כל תוכנה ותתי-תיקיותיה לכונן יעד.
@@ -73,7 +75,9 @@ public interface IFileCopyService
         string? folderPassword = null,
         IReadOnlyDictionary<string, string>? folderPasswords = null,
         string? destinationFolder = null,
-        DuplicateAction duplicateAction = DuplicateAction.Overwrite);
+        DuplicateAction duplicateAction = DuplicateAction.Overwrite,
+        string? allowedSourceRoot = null,
+        string? overrideManagedDestFolderName = null);
 
     /// <summary>
     /// מבטל עבודת העתקה פעילה. מוחק את הקובץ החלקי הפעיל ומשחרר את השטח השמור ב-Ledger.
@@ -99,6 +103,11 @@ public interface IFileCopyService
     /// <param name="cancellationToken">טוקן ביטול</param>
     /// <returns>הנתיב המוחלט של התיקייה המנוהלת ב-USB</returns>
     Task<string> ResolveDestinationFolderAsync(string targetDrive, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// מחזיר (ויוצר אם אינה קיימת) תיקיית יעד מנוהלת ב-USB עם שם תיקייה חלופי (למשל "פרי עץ חיים").
+    /// </summary>
+    Task<string> ResolveDestinationFolderAsync(string targetDrive, string? overrideDestFolderName, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// מחזיר (ויוצר אם אינה קיימת) את תיקיית היעד המוגדרת ב-USB עבור שיעורים שהועתקו.

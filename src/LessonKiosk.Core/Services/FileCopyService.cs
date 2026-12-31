@@ -85,7 +85,9 @@ public class FileCopyService : IFileCopyService
         DuplicateAction duplicateAction = DuplicateAction.Overwrite,
         IProgress<CopyProgress>? progress = null,
         IReadOnlyDictionary<string, string>? folderPasswords = null,
-        string? destinationFolder = null)
+        string? destinationFolder = null,
+        string? allowedSourceRoot = null,
+        string? overrideManagedDestFolderName = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetDrive);
         if (files == null || files.Count == 0)
@@ -93,7 +95,12 @@ public class FileCopyService : IFileCopyService
             throw new ArgumentException("רשימת הקבצים להעתקה ריקה.", nameof(files));
         }
 
-        string managedDestFolder = await ResolveDestinationFolderAsync(targetDrive);
+        bool hasCustomSourceRoot = !string.IsNullOrWhiteSpace(allowedSourceRoot);
+        string effectiveSourceRoot = hasCustomSourceRoot
+            ? Path.GetFullPath(allowedSourceRoot!)
+            : _lessonsRootDirectory;
+
+        string managedDestFolder = await ResolveDestinationFolderAsync(targetDrive, overrideManagedDestFolderName);
         string destFolder = managedDestFolder;
 
         if (!string.IsNullOrWhiteSpace(destinationFolder))
@@ -123,27 +130,30 @@ public class FileCopyService : IFileCopyService
         {
             string fullSource = Path.IsPathRooted(src)
                 ? Path.GetFullPath(src)
-                : Path.GetFullPath(Path.Combine(_lessonsRootDirectory, src.Replace('/', Path.DirectorySeparatorChar)));
+                : Path.GetFullPath(Path.Combine(effectiveSourceRoot, src.Replace('/', Path.DirectorySeparatorChar)));
 
-            ValidateSourceInsideLessonsRoot(fullSource);
+            ValidateSourceInsideRoot(fullSource, effectiveSourceRoot);
 
             if (!File.Exists(fullSource))
             {
                 throw new FileNotFoundException($"קובץ המקור לא נמצא: {src}", fullSource);
             }
 
-            // אכיפת Invariant: בדיקת הרשאת סיסמה על תיקיית המקור לפני יציאה לדרך
-            string relativeSourceDir = GetRelativeDirectory(fullSource);
-            if (_configService != null)
+            if (!hasCustomSourceRoot)
             {
-                var cfg = await _configService.GetConfigAsync();
-                if (cfg.BlockProtectedFoldersAccess && await _passwordService.IsFolderProtectedAsync(relativeSourceDir))
+                // אכיפת Invariant: בדיקת הרשאת סיסמה על תיקיית המקור לפני יציאה לדרך
+                string relativeSourceDir = GetRelativeDirectory(fullSource);
+                if (_configService != null)
                 {
-                    throw new UnauthorizedFolderAccessException(relativeSourceDir);
+                    var cfg = await _configService.GetConfigAsync();
+                    if (cfg.BlockProtectedFoldersAccess && await _passwordService.IsFolderProtectedAsync(relativeSourceDir))
+                    {
+                        throw new UnauthorizedFolderAccessException(relativeSourceDir);
+                    }
                 }
+                string? pwdToUse = ResolvePassword(relativeSourceDir, fullSource, folderPasswords) ?? folderPassword;
+                await _passwordService.EnsureAuthorizedAsync(relativeSourceDir, pwdToUse);
             }
-            string? pwdToUse = ResolvePassword(relativeSourceDir, fullSource, folderPasswords) ?? folderPassword;
-            await _passwordService.EnsureAuthorizedAsync(relativeSourceDir, pwdToUse);
 
             var fileInfo = new FileInfo(fullSource);
             string cleanRelDest = relDest.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
@@ -434,7 +444,9 @@ public class FileCopyService : IFileCopyService
         string? folderPassword = null,
         IReadOnlyDictionary<string, string>? folderPasswords = null,
         string? destinationFolder = null,
-        DuplicateAction duplicateAction = DuplicateAction.Overwrite)
+        DuplicateAction duplicateAction = DuplicateAction.Overwrite,
+        string? allowedSourceRoot = null,
+        string? overrideManagedDestFolderName = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetDrive);
         if (files == null || files.Count == 0)
@@ -451,10 +463,15 @@ public class FileCopyService : IFileCopyService
         // אם אין עבודה פעילה קיימת - יוצרים עבודה חדשה
         if (existingJob == null)
         {
-            return await StartCopyJobAsync(targetDrive, files, folderPassword, duplicateAction, null, folderPasswords, destinationFolder);
+            return await StartCopyJobAsync(targetDrive, files, folderPassword, duplicateAction, null, folderPasswords, destinationFolder, allowedSourceRoot, overrideManagedDestFolderName);
         }
 
-        string managedDestFolder = await ResolveDestinationFolderAsync(targetDrive);
+        bool hasCustomSourceRoot = !string.IsNullOrWhiteSpace(allowedSourceRoot);
+        string effectiveSourceRoot = hasCustomSourceRoot
+            ? Path.GetFullPath(allowedSourceRoot!)
+            : _lessonsRootDirectory;
+
+        string managedDestFolder = await ResolveDestinationFolderAsync(targetDrive, overrideManagedDestFolderName);
         string destFolder = managedDestFolder;
 
         string? targetCustomDest = !string.IsNullOrWhiteSpace(destinationFolder)
@@ -487,26 +504,29 @@ public class FileCopyService : IFileCopyService
         {
             string fullSource = Path.IsPathRooted(src)
                 ? Path.GetFullPath(src)
-                : Path.GetFullPath(Path.Combine(_lessonsRootDirectory, src.Replace('/', Path.DirectorySeparatorChar)));
+                : Path.GetFullPath(Path.Combine(effectiveSourceRoot, src.Replace('/', Path.DirectorySeparatorChar)));
 
-            ValidateSourceInsideLessonsRoot(fullSource);
+            ValidateSourceInsideRoot(fullSource, effectiveSourceRoot);
 
             if (!File.Exists(fullSource))
             {
                 throw new FileNotFoundException($"קובץ המקור לא נמצא: {src}", fullSource);
             }
 
-            string relativeSourceDir = GetRelativeDirectory(fullSource);
-            if (_configService != null)
+            if (!hasCustomSourceRoot)
             {
-                var cfg = await _configService.GetConfigAsync();
-                if (cfg.BlockProtectedFoldersAccess && await _passwordService.IsFolderProtectedAsync(relativeSourceDir))
+                string relativeSourceDir = GetRelativeDirectory(fullSource);
+                if (_configService != null)
                 {
-                    throw new UnauthorizedFolderAccessException(relativeSourceDir);
+                    var cfg = await _configService.GetConfigAsync();
+                    if (cfg.BlockProtectedFoldersAccess && await _passwordService.IsFolderProtectedAsync(relativeSourceDir))
+                    {
+                        throw new UnauthorizedFolderAccessException(relativeSourceDir);
+                    }
                 }
+                string? pwdToUse = ResolvePassword(relativeSourceDir, fullSource, folderPasswords) ?? folderPassword;
+                await _passwordService.EnsureAuthorizedAsync(relativeSourceDir, pwdToUse);
             }
-            string? pwdToUse = ResolvePassword(relativeSourceDir, fullSource, folderPasswords) ?? folderPassword;
-            await _passwordService.EnsureAuthorizedAsync(relativeSourceDir, pwdToUse);
 
             var fileInfo = new FileInfo(fullSource);
             string cleanRelDest = relDest.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
@@ -580,7 +600,7 @@ public class FileCopyService : IFileCopyService
         if (needNewJob)
         {
             _freeSpaceCalculator.ReleaseSpace(targetDrive, existingJob.Id);
-            return await StartCopyJobAsync(targetDrive, files, folderPassword, duplicateAction, null, folderPasswords, destinationFolder);
+            return await StartCopyJobAsync(targetDrive, files, folderPassword, duplicateAction, null, folderPasswords, destinationFolder, allowedSourceRoot, overrideManagedDestFolderName);
         }
 
         _ = _logService?.WriteLogAsync(new LogEntry
@@ -1046,12 +1066,17 @@ public class FileCopyService : IFileCopyService
 
     private void ValidateSourceInsideLessonsRoot(string fullPath)
     {
+        ValidateSourceInsideRoot(fullPath, _lessonsRootDirectory);
+    }
+
+    private static void ValidateSourceInsideRoot(string fullPath, string allowedRoot)
+    {
         string normalizedTarget = Path.GetFullPath(fullPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        string normalizedLessonsRoot = Path.GetFullPath(_lessonsRootDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        if (!normalizedTarget.StartsWith(normalizedLessonsRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
-            !normalizedTarget.Equals(normalizedLessonsRoot, StringComparison.OrdinalIgnoreCase))
+        string normalizedRoot = Path.GetFullPath(allowedRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (!normalizedTarget.StartsWith(normalizedRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+            !normalizedTarget.Equals(normalizedRoot, StringComparison.OrdinalIgnoreCase))
         {
-            throw new UnauthorizedAccessException("חריגת הרשאה: מותר להעתיק קבצים אך ורק מתוך ספריית השיעורים המוגדרת.");
+            throw new UnauthorizedAccessException("חריגת הרשאה: מותר להעתיק קבצים אך ורק מתוך ספריית המקור המורשית.");
         }
     }
 
@@ -1071,11 +1096,24 @@ public class FileCopyService : IFileCopyService
     }
 
     /// <inheritdoc />
-    public async Task<string> ResolveDestinationFolderAsync(string targetDrive, CancellationToken cancellationToken = default)
+    public Task<string> ResolveDestinationFolderAsync(string targetDrive, CancellationToken cancellationToken = default)
+    {
+        return ResolveDestinationFolderAsync(targetDrive, overrideDestFolderName: null, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<string> ResolveDestinationFolderAsync(
+        string targetDrive,
+        string? overrideDestFolderName,
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetDrive);
         string folderName = "שיעורים שהועתקו";
-        if (_configService != null)
+        if (!string.IsNullOrWhiteSpace(overrideDestFolderName))
+        {
+            folderName = overrideDestFolderName.Trim();
+        }
+        else if (_configService != null)
         {
             var config = await _configService.GetConfigAsync(cancellationToken);
             if (!string.IsNullOrWhiteSpace(config.DestinationFolderName))
@@ -1090,7 +1128,13 @@ public class FileCopyService : IFileCopyService
             root += Path.DirectorySeparatorChar;
         }
 
-        string fullPath = Path.Combine(root, folderName);
+        string fullPath = Path.GetFullPath(Path.Combine(root, folderName));
+        string normRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (!fullPath.StartsWith(normRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new UnauthorizedAccessException("חריגת הרשאה: שם תיקיית היעד ב-USB אינו תקין.");
+        }
+
         if (!Directory.Exists(fullPath))
         {
             Directory.CreateDirectory(fullPath);
